@@ -8,9 +8,16 @@
 #include <string.h>
 #include <stdio.h>
 
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+#include "session_store_sd.h"
+#endif
+
 void session_init(session_t *s)
 {
     memset(s, 0, sizeof(*s));
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    session_store_sd_replay(s);
+#endif
 }
 
 /* Internal: get pointer to next write slot, advance ring */
@@ -36,6 +43,9 @@ void session_append(session_t *s, const char *role, const char *content)
     strncpy(m->content, content, sizeof(m->content) - 1);
     m->is_tool_use    = false;
     m->is_tool_result = false;
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    session_store_sd_persist(s);
+#endif
 }
 
 void session_append_tool_use(session_t *s, const char *tool_id,
@@ -48,6 +58,9 @@ void session_append_tool_use(session_t *s, const char *tool_id,
     strncpy(m->content,  input_json,  sizeof(m->content)  - 1);
     m->is_tool_use    = true;
     m->is_tool_result = false;
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    session_store_sd_persist(s);
+#endif
 }
 
 void session_append_tool_result(session_t *s, const char *tool_id,
@@ -59,6 +72,9 @@ void session_append_tool_result(session_t *s, const char *tool_id,
     strncpy(m->content, result,   sizeof(m->content) - 1);
     m->is_tool_use    = false;
     m->is_tool_result = true;
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    session_store_sd_persist(s);
+#endif
 }
 
 void session_pop_last(session_t *s)
@@ -77,6 +93,9 @@ void session_pop_last(session_t *s)
         s->head = (s->head + MAX_HISTORY_TURNS - 1) % MAX_HISTORY_TURNS;
     }
     s->count--;
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    session_store_sd_persist(s);
+#endif
 }
 
 void session_clear(session_t *s)
@@ -84,6 +103,9 @@ void session_clear(session_t *s)
     memset(s->turns, 0, sizeof(s->turns));
     s->count = 0;
     s->head = 0;
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    session_store_sd_persist(s);
+#endif
 }
 
 /* -----------------------------------------------------------------------

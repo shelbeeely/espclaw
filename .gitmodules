@@ -1,3 +1,6 @@
 [submodule "third_party/freeink-sdk"]
 	path = third_party/freeink-sdk
 	url = https://github.com/Free-Ink/freeink-sdk
+[submodule "third_party/SdFat"]
+	path = third_party/SdFat
+	url = https://github.com/greiman/SdFat

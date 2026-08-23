@@ -27,7 +27,7 @@ ESP-IDF 5.5 纯 C AI 助手固件，支持 ESP32-C3 / C5 / S3。
 - [x] Step 8.5 — ESP32-S3 支持（无 PSRAM 配置）
 - [ ] Step 9 — 生产就绪（OTA + 启动保护）← 下一步
 - [ ] Step 10 — S3 全功能（文件系统 + WebSocket，需 PSRAM）
-- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键桥接，⚠️ 未经实机验证）
+- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡桥接，⚠️ 未经实机验证）
 
 **代码量：8,478 行 | 59 个源文件 | 固件 ~920KB**
 
@@ -268,12 +268,46 @@ ESP-IDF 项目——两者构建体系完全不同（FreeInk 只提供 PlatformI
 
 - **未经实机验证**：这个开发环境没有 ESP-IDF 工具链、也没有真实的 Xteink X4
   硬件，所有集成都是对照 FreeInk SDK 与 arduino-esp32 的真实源码手工核对
-  API（引脚定义、`FreeInkDisplay`/`InputManager`/`BatteryMonitor` 方法签名、
-  官方 ESP-IDF-as-component 文档），但没有实际跑过 `idf.py build`。
-- 只对接了 FreeInk 的显示/按键/电池能力，没有引入 SD 卡 / 触摸 / 前光等其余
+  API（引脚定义、`FreeInkDisplay`/`InputManager`/`BatteryMonitor`/
+  `SDCardManager` 方法签名、官方 ESP-IDF-as-component 文档），但没有实际跑过
+  `idf.py build`。
+- 只对接了 FreeInk 的显示/按键/电池/SD 卡能力，没有引入触摸 / 前光等其余
   FreeInk 库。
 - 未处理 OTA/深度睡眠电源策略与 e-ink 刷新节奏的协同（当前每条消息都用
   `FULL_REFRESH`，简单但较慢）。
+
+### 12.4 SD 卡存储 (已完成，⚠️ 未经实机验证)
+
+给了 ESPClaw 更多 X4 硬件访问能力：`memory_*` 工具、通用文件工具、对话历史
+持久化都改用 SD 卡，而不是只停留在显示屏/按键。
+
+**关键发现**：X4 的 SD 卡和显示屏共用同一条物理 SPI 总线（`BoardConfig.h`：
+SD 的 `sclk`/`mosi` 未赋值，复用显示屏的 SCLK8/MOSI10）。这排除了用 ESP-IDF
+原生 `esp_vfs_fat_sdspi_mount()` 的方案（会在同一个外设上开出第二条冲突的
+总线），必须走 FreeInk 自己的 `SDCardManager`（+ 它依赖的外部库
+`greiman/SdFat`，单独作为 `third_party/SdFat` 子模块引入）——`SDCardManager`
+就是为这种共享总线场景设计的，`begin()` 自己会在探测卡片前拉高显示屏的
+CS，且要求**先于**显示屏初始化（和最初的直觉相反，源码注释里写明了）。
+
+**改动范围**：
+- `components/xteink_x4/`：新增 `hal_sd.h`/`sd_bridge.cpp`，把
+  `SDCardManager` 包装成纯 C 接口，同上加入 `SDCardManager` + SdFat 的源码
+  glob。
+- `main/mem/kv_store.h`：新增的窄存储后端接口（4 个函数，`get/set/delete/
+  list`），`tool_memory.c` 通过它间接调用存储，而不是直接调 NVS。
+  `kv_store_nvs.c`（其它所有板子）是从旧代码原样搬出来的实现，行为字节级
+  不变（包括 NVS 那个"假删除"）；`kv_store_sd.c`（仅 X4）改成 SD 卡文件。
+- `main/agent/session_store_sd.h`/`.c`（仅 X4）：把对话历史环形缓冲区整体
+  序列化成一行一个 JSON 对象（JSONL）写到 `/espclaw/session.jsonl`，每次
+  `session_append*`/`session_pop_last`/`session_clear` 后整体重写，
+  `session_init()` 时回放。`session.h` 的公开 API 完全没变。
+- `main/tool/tool_sd.c`（仅 X4）：新增 4 个通用文件工具，路径限制在
+  `/data` 目录下，仿照 `hal_gpio_is_allowed()` 的"直接拒绝，不做静默改写"
+  风格做路径校验。
+- 所有新增/放大的缓冲区在 X4 分支上都用 `static`（而不是栈上数组）——X4 是
+  ESP32-C3，agent task 栈只有 8KB，这个项目已经因为同类问题栽过一次跟头
+  （Step 8.3 的 Telegram 静态缓冲区修复），这里延用同样的前提（同一时刻只
+  有一个 agent task 处理一条消息）。
 
 ---
 

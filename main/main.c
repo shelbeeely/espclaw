@@ -36,6 +36,7 @@
 
 #ifdef CONFIG_ESPCLAW_CHANNEL_EINK
 #include "hal_eink.h"
+#include "hal_sd.h"
 #endif
 
 static const char *TAG = "espclaw";
@@ -70,6 +71,19 @@ void app_main(void)
         ESP_LOGE(TAG, "NVS init failed: %s", esp_err_to_name(err));
         return;
     }
+
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    /* 2.1 SD card. MUST run before hal_eink_init() (which only happens
+     * later, inside channel_start_all() at step 7) — see hal_sd.h's doc
+     * comment for why SD-first is the only order both FreeInk libraries
+     * actually support. Non-fatal: memory/session/sd_* tools degrade to
+     * "unavailable" if no card is inserted. Also runs well before
+     * agent_start() (step 6) spawns the agent task that calls
+     * session_init(), which replays session history from the card. */
+    if (!hal_sd_init()) {
+        ESP_LOGW(TAG, "SD card not detected — memory/session persistence disabled");
+    }
+#endif
 
     /* 2.5 TLS mutex init */
     espclaw_tls_init();

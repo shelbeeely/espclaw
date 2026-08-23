@@ -4,7 +4,7 @@
 # building with `-D ESPCLAW_BOARD=xteink_x4` (see the top-level
 # CMakeLists.txt), so it never affects any other ESPClaw board/target.
 #
-# It vendors three FreeInk SDK libraries straight from the
+# It vendors four FreeInk SDK libraries straight from the
 # third_party/freeink-sdk git submodule (no CMakeLists.txt exists upstream —
 # FreeInk ships as PlatformIO libraries, so this file is ESPClaw's own
 # ESP-IDF glue, not something copied from FreeInk):
@@ -14,6 +14,9 @@
 #   - BatteryMonitor   (ADC battery percentage)
 #   - XteinkDetect     (runtime probe for the UC8179/UC8279 hardware
 #                        revisions some X4 batches ship instead of SSD1677)
+#   - SDCardManager    (SD card over the SAME SPI bus as the display — see
+#                        third_party/SdFat below for why this can't be a
+#                        native ESP-IDF SD driver)
 #
 # Every FreeInk driver file is guarded internally by `#if FREEINK_DRIVER_*`
 # (derived from -DFREEINK_DEVICE_X4=1 below), so globbing the whole
@@ -24,12 +27,24 @@
 #
 # These libraries are C++ and pull in Arduino APIs (SPI, analogRead, Wire),
 # hence the arduino-esp32 dependency declared in idf_component.yml.
+#
+# SDCardManager itself depends on the external Arduino library
+# greiman/SdFat (third_party/SdFat submodule, MIT licensed) — vendored
+# separately since it isn't part of the freeink-sdk repo. The X4's SD card
+# shares the display's SPI bus (BoardConfig.h: SD's sclk/mosi are
+# PIN_UNASSIGNED, reusing the display's SCLK8/MOSI10; only MISO=7/CS=12 are
+# distinct to SD), which is exactly why this goes through SdFat's Arduino
+# SPI driver (SdSpiArduinoDriver, the default for SPI_DRIVER_SELECT<2) —
+# it shares the same Arduino `SPI` object/bus the display's EpdBus already
+# owns, instead of opening a second, conflicting SPI bus the way ESP-IDF's
+# native esp_vfs_fat_sdspi_mount() would.
 
 if(NOT CONFIG_ESPCLAW_CHANNEL_EINK)
     return()
 endif()
 
 set(FREEINK_LIBS_DIR "${CMAKE_CURRENT_LIST_DIR}/../../third_party/freeink-sdk/libs")
+set(SDFAT_DIR "${CMAKE_CURRENT_LIST_DIR}/../../third_party/SdFat")
 
 if(NOT EXISTS "${FREEINK_LIBS_DIR}/hardware/BoardConfig/include/BoardConfig.h")
     message(FATAL_ERROR
@@ -38,19 +53,31 @@ if(NOT EXISTS "${FREEINK_LIBS_DIR}/hardware/BoardConfig/include/BoardConfig.h")
         "before building the xteink_x4 board.")
 endif()
 
+if(NOT EXISTS "${SDFAT_DIR}/src/SdFat.h")
+    message(FATAL_ERROR
+        "third_party/SdFat submodule is empty. Run:\n"
+        "  git submodule update --init --recursive\n"
+        "before building the xteink_x4 board.")
+endif()
+
 file(GLOB_RECURSE FREEINK_DISPLAY_SRCS "${FREEINK_LIBS_DIR}/display/FreeInkDisplay/src/*.cpp")
 file(GLOB FREEINK_INPUT_SRCS           "${FREEINK_LIBS_DIR}/hardware/InputManager/src/*.cpp")
 file(GLOB FREEINK_BATTERY_SRCS         "${FREEINK_LIBS_DIR}/hardware/BatteryMonitor/src/*.cpp")
 file(GLOB FREEINK_XTEINKDETECT_SRCS    "${FREEINK_LIBS_DIR}/hardware/XteinkDetect/src/*.cpp")
+file(GLOB FREEINK_SDCARD_SRCS          "${FREEINK_LIBS_DIR}/hardware/SDCardManager/src/*.cpp")
+file(GLOB_RECURSE SDFAT_SRCS           "${SDFAT_DIR}/src/*.cpp")
 
 idf_component_register(
     SRCS
         "src/eink_bridge.cpp"
         "src/eink_font5x7.c"
+        "src/sd_bridge.cpp"
         ${FREEINK_DISPLAY_SRCS}
         ${FREEINK_INPUT_SRCS}
         ${FREEINK_BATTERY_SRCS}
         ${FREEINK_XTEINKDETECT_SRCS}
+        ${FREEINK_SDCARD_SRCS}
+        ${SDFAT_SRCS}
     INCLUDE_DIRS
         "include"
     PRIV_INCLUDE_DIRS
@@ -59,14 +86,21 @@ idf_component_register(
         "${FREEINK_LIBS_DIR}/hardware/InputManager/include"
         "${FREEINK_LIBS_DIR}/hardware/BatteryMonitor/include"
         "${FREEINK_LIBS_DIR}/hardware/XteinkDetect/include"
+        "${FREEINK_LIBS_DIR}/hardware/SDCardManager/include"
+        "${SDFAT_DIR}/src"
     REQUIRES arduino-esp32
 )
 
 # Device selection + single-framebuffer mode, matching FreeInk's own
 # platformio.sample.ini [env:xteink_x4]. Scoped to this component only.
+# USE_UTF8_LONG_NAMES: normally injected by FreeInk's PlatformIO
+# inject_build_flags.py (SDCardManager/inject_build_flags.py), which doesn't
+# run under this CMake build — SdFat mangles non-ASCII long filenames into
+# unopenable paths without it.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     FREEINK_DEVICE_X4=1
     EINK_DISPLAY_SINGLE_BUFFER_MODE=1
+    USE_UTF8_LONG_NAMES=1
 )
 
 # FreeInk's BoardConfig.h uses C++20 features (PlatformIO builds it with

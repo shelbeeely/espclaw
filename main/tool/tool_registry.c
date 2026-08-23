@@ -18,6 +18,9 @@ static const char *TAG = "tool_reg";
 #include "tool_cron.c"
 #include "tool_persona.c"
 #include "tool_network.c"
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+#include "tool_sd.c"
+#endif
 
 /*
  * X-macro: build static tool table.

@@ -163,7 +163,7 @@ idf.py menuconfig
 
 ## Features
 
-### Built-in Tools (20)
+### Built-in Tools (20, +4 on `xteink_x4`)
 
 | Category | Tools | Count |
 |----------|-------|-------|
@@ -174,6 +174,11 @@ idf.py menuconfig
 | System | `get_diagnostics`, `get_version` | 2 |
 | Persona | `set_persona`, `get_persona` | 2 |
 | Network | `wifi_scan`, `get_network_info` | 2 |
+| SD card (`xteink_x4` only) | `sd_write_file`, `sd_read_file`, `sd_list_files`, `sd_delete_file` | 4 |
+
+On `xteink_x4`, `memory_*` is backed by the SD card instead of NVS (see
+[BOARDS.md](BOARDS.md)) — larger values, real deletion, same tool names and
+schemas everywhere else.
 
 ### Notification Channels (10)
 
@@ -191,7 +196,7 @@ idf.py menuconfig
 | Lark | Outbound | Feishu bot + signature | WIP |
 | Pushplus | Outbound | Unified push service | WIP |
 | Bark | Outbound | iOS push notification | WIP |
-| E-ink (Xteink X4) | Bidirectional | On-device display + buttons via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
+| E-ink (Xteink X4) | Bidirectional | On-device display + buttons + SD card via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
 
 All channels are conditionally compiled via `CONFIG_ESPCLAW_CHANNEL_xxx`. The
 e-ink channel is additionally only ever built for the `xteink_x4` board — see
@@ -356,10 +361,18 @@ main/
 │   ├── cron_service.h/.c     # Task scheduler
 │   └── ratelimit.h/.c        # API rate limiting
 ├── mem/
-│   └── nvs_manager.h/.c      # NVS key-value storage
+│   ├── nvs_manager.h/.c      # NVS key-value storage
+│   ├── kv_store.h            # memory_* storage seam (NVS vs SD-backed)
+│   ├── kv_store_nvs.c        # default backend (every board except xteink_x4)
+│   └── kv_store_sd.c         # xteink_x4-only: one file per key on SD card
 └── hal/
     └── hal_gpio.h/.c         # GPIO HAL + safety guardrails
 ```
+
+`xteink_x4` also adds `tool/tool_sd.c` (generic SD file tools) and
+`agent/session_store_sd.h/.c` (conversation history persisted to
+`/espclaw/session.jsonl`), both compiled only for that board — see
+[BOARDS.md](BOARDS.md).
 
 ## WiFi Notes
 

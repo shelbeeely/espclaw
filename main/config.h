@@ -157,6 +157,18 @@ typedef enum {
 #define NVS_MAX_VALUE_LEN        512
 
 /* -----------------------------------------------------------------------
+ * SD card (Xteink X4 only — see mem/kv_store_sd.c, tool/tool_sd.c)
+ * ----------------------------------------------------------------------- */
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+  #define SD_KV_MAX_KEY_LEN      64
+  #define SD_KV_MAX_VALUE_LEN    2048   /* 4x NVS's ceiling; conservative
+                                            given the ~8KB agent task stack */
+  #define SD_TOOL_ROOT           "/data"
+  #define SD_TOOL_MAX_PATH_LEN   96
+  #define SD_TOOL_MAX_FILE_SIZE  8192
+#endif
+
+/* -----------------------------------------------------------------------
  * WiFi
  * ----------------------------------------------------------------------- */
 #define WIFI_MAX_RETRY           10

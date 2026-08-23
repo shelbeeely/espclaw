@@ -110,6 +110,9 @@ if [ "$BOARD" = "xteink_x4" ]; then
     if [ ! -f "third_party/freeink-sdk/libs/hardware/BoardConfig/include/BoardConfig.h" ]; then
         log_error "third_party/freeink-sdk 子模块为空。请先运行: git submodule update --init --recursive"
     fi
+    if [ ! -f "third_party/SdFat/src/SdFat.h" ]; then
+        log_error "third_party/SdFat 子模块为空。请先运行: git submodule update --init --recursive"
+    fi
 fi
 
 # 检测串口
