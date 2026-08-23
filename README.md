@@ -163,7 +163,7 @@ idf.py menuconfig
 
 ## Features
 
-### Built-in Tools (20, +4 on `xteink_x4`)
+### Built-in Tools (20, +6 on `xteink_x4`)
 
 | Category | Tools | Count |
 |----------|-------|-------|
@@ -175,10 +175,13 @@ idf.py menuconfig
 | Persona | `set_persona`, `get_persona` | 2 |
 | Network | `wifi_scan`, `get_network_info` | 2 |
 | SD card (`xteink_x4` only) | `sd_write_file`, `sd_read_file`, `sd_list_files`, `sd_delete_file` | 4 |
+| E-ink screen (`xteink_x4` only) | `eink_draw_screen`, `eink_show_image` | 2 |
 
 On `xteink_x4`, `memory_*` is backed by the SD card instead of NVS (see
 [BOARDS.md](BOARDS.md)) — larger values, real deletion, same tool names and
-schemas everywhere else.
+schemas everywhere else. `eink_draw_screen`/`eink_show_image` let the agent
+compose its own screen layouts (text/rects/lines) or show a pre-made picture
+from the SD card, via FreeInk's own `FreeInkUI`/`FreeInkApp` UI stack.
 
 ### Notification Channels (10)
 

@@ -169,6 +169,23 @@ typedef enum {
 #endif
 
 /* -----------------------------------------------------------------------
+ * E-ink screen composition (Xteink X4 only — see
+ * components/xteink_x4/include/hal_screen.h, tool/tool_eink_draw.c)
+ * ----------------------------------------------------------------------- */
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+  /* Raw-BW1 image cap: header(4) + ceil(w/8)*h packed bytes. 16000 covers
+   * e.g. a full-width 800x160 strip or a 320x400 portrait image at 1bpp;
+   * the right ceiling needs real free-heap measurement on hardware (no
+   * PSRAM on the X4) — see PLAN.md's verification notes for this feature. */
+  #define EINK_IMAGE_MAX_BYTES         16000
+  /* FreeInkUI's layoutText() has real stack locals (a line buffer + a
+   * ranges array) on top of normal Screen/Frame/DrawTarget call-frame
+   * overhead; give the render task its own headroom rather than growing
+   * the shared CHANNEL_TASK_STACK_SIZE every channel's task pays for. */
+  #define EINK_RENDER_TASK_STACK_SIZE  6144
+#endif
+
+/* -----------------------------------------------------------------------
  * WiFi
  * ----------------------------------------------------------------------- */
 #define WIFI_MAX_RETRY           10

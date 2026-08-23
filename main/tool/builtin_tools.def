@@ -169,4 +169,29 @@ TOOL_ENTRY("sd_delete_file",
       "\"path\":{\"type\":\"string\"}},"
     "\"required\":[\"path\"]}",
     tool_sd_delete_file)
+
+/* E-ink screen composition (Xteink X4 only) */
+TOOL_ENTRY("eink_draw_screen",
+    "Draw a screen on the e-paper display (800x480 landscape). `elements` is "
+    "one drawing command per line (newline-separated, NOT JSON): "
+    "'TEXT x,y,w,h,bold,text' | 'RECT x,y,w,h,filled' | 'LINE x0,y0,x1,y1' | "
+    "'IMAGE x,y,path' (path relative to /data, a raw-BW1 image file, not "
+    "JPEG/PNG). bold/filled are 0 or 1. Use eink_show_image instead for a "
+    "single full-screen picture.",
+    "{\"type\":\"object\",\"properties\":{"
+      "\"header\":{\"type\":\"string\",\"description\":\"Optional title bar text\"},"
+      "\"elements\":{\"type\":\"string\"},"
+      "\"full_refresh\":{\"type\":\"integer\",\"description\":\"1=slower full refresh that clears ghosting, 0=fast (default)\"}},"
+    "\"required\":[\"elements\"]}",
+    tool_eink_draw_screen)
+
+TOOL_ENTRY("eink_show_image",
+    "Show a picture already saved to the SD card as a raw-BW1 image file "
+    "(not JPEG/PNG) on the e-paper display.",
+    "{\"type\":\"object\",\"properties\":{"
+      "\"path\":{\"type\":\"string\",\"description\":\"Relative to /data\"},"
+      "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},"
+      "\"full_refresh\":{\"type\":\"integer\",\"description\":\"1=slower full refresh that clears ghosting, 0=fast (default)\"}},"
+    "\"required\":[\"path\"]}",
+    tool_eink_show_image)
 #endif

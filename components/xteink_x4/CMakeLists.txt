@@ -17,6 +17,10 @@
 #   - SDCardManager    (SD card over the SAME SPI bus as the display — see
 #                        third_party/SdFat below for why this can't be a
 #                        native ESP-IDF SD driver)
+#   - FreeInkUI        (immediate-mode UI components + FreeInkApp screen
+#                        runtime — dependency-free, freestanding C++17, no
+#                        internal driver-selection macros, so a plain glob
+#                        of its one src/*.cpp is all it needs)
 #
 # Every FreeInk driver file is guarded internally by `#if FREEINK_DRIVER_*`
 # (derived from -DFREEINK_DEVICE_X4=1 below), so globbing the whole
@@ -60,23 +64,31 @@ if(NOT EXISTS "${SDFAT_DIR}/src/SdFat.h")
         "before building the xteink_x4 board.")
 endif()
 
+if(NOT EXISTS "${FREEINK_LIBS_DIR}/ui/FreeInkUI/include/FreeInkUI.h")
+    message(FATAL_ERROR
+        "third_party/freeink-sdk submodule is missing FreeInkUI. Run:\n"
+        "  git submodule update --init --recursive\n"
+        "before building the xteink_x4 board.")
+endif()
+
 file(GLOB_RECURSE FREEINK_DISPLAY_SRCS "${FREEINK_LIBS_DIR}/display/FreeInkDisplay/src/*.cpp")
 file(GLOB FREEINK_INPUT_SRCS           "${FREEINK_LIBS_DIR}/hardware/InputManager/src/*.cpp")
 file(GLOB FREEINK_BATTERY_SRCS         "${FREEINK_LIBS_DIR}/hardware/BatteryMonitor/src/*.cpp")
 file(GLOB FREEINK_XTEINKDETECT_SRCS    "${FREEINK_LIBS_DIR}/hardware/XteinkDetect/src/*.cpp")
 file(GLOB FREEINK_SDCARD_SRCS          "${FREEINK_LIBS_DIR}/hardware/SDCardManager/src/*.cpp")
+file(GLOB FREEINK_UI_SRCS              "${FREEINK_LIBS_DIR}/ui/FreeInkUI/src/*.cpp")
 file(GLOB_RECURSE SDFAT_SRCS           "${SDFAT_DIR}/src/*.cpp")
 
 idf_component_register(
     SRCS
         "src/eink_bridge.cpp"
-        "src/eink_font5x7.c"
         "src/sd_bridge.cpp"
         ${FREEINK_DISPLAY_SRCS}
         ${FREEINK_INPUT_SRCS}
         ${FREEINK_BATTERY_SRCS}
         ${FREEINK_XTEINKDETECT_SRCS}
         ${FREEINK_SDCARD_SRCS}
+        ${FREEINK_UI_SRCS}
         ${SDFAT_SRCS}
     INCLUDE_DIRS
         "include"
@@ -87,6 +99,7 @@ idf_component_register(
         "${FREEINK_LIBS_DIR}/hardware/BatteryMonitor/include"
         "${FREEINK_LIBS_DIR}/hardware/XteinkDetect/include"
         "${FREEINK_LIBS_DIR}/hardware/SDCardManager/include"
+        "${FREEINK_LIBS_DIR}/ui/FreeInkUI/include"
         "${SDFAT_DIR}/src"
     REQUIRES arduino-esp32
 )

@@ -20,6 +20,7 @@ static const char *TAG = "tool_reg";
 #include "tool_network.c"
 #ifdef CONFIG_ESPCLAW_CHANNEL_EINK
 #include "tool_sd.c"
+#include "tool_eink_draw.c" /* after tool_sd.c: reuses its sd_tool_resolve_path() */
 #endif
 
 /*

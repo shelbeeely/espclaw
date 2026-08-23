@@ -4,12 +4,14 @@
  *
  * Renders the agent's outbound replies on the e-paper panel (eink_post(),
  * called from channel_serial.c's router, same pattern as telegram_post() /
- * mqtt_post()) and turns the CONFIRM button into a fixed status query, BACK
- * into a manual display sleep. LEFT/RIGHT/UP/DOWN/POWER are read but unused
- * for now (see PLAN.md).
+ * mqtt_post()). CONFIRM (a global hotkey, not routed through any on-screen
+ * component — see eink_bridge.cpp's doc comment for why) triggers a fixed
+ * status query; BACK sleeps the display. LEFT/RIGHT/UP/DOWN/POWER are read
+ * by FreeInkApp but nothing binds them yet (see PLAN.md).
  *
- * Backed by the FreeInk SDK via components/xteink_x4/hal_eink.h — see that
- * header for hardware details and the "not yet flash-tested" caveat.
+ * Backed by the FreeInk SDK via components/xteink_x4/hal_eink.h and
+ * hal_screen.h — see those headers for hardware details and the "not yet
+ * flash-tested" caveat.
  */
 #include "channel/channel.h"
 #include "bus/message_bus.h"
@@ -17,6 +19,7 @@
 #include "config.h"
 #include "platform.h"
 #include "hal_eink.h"
+#include "hal_screen.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -26,26 +29,22 @@ static const char *TAG = "eink";
 static message_bus_t *s_bus = NULL;
 static bool s_display_ok = false;
 
-static void eink_button_task(void *arg)
+/* Called from hal_screen_tick() (components/xteink_x4/src/eink_bridge.cpp)
+ * on the CONFIRM global hotkey — kept in this plain-C file since it touches
+ * message_bus_post_inbound()/s_bus. */
+void eink_on_confirm(void)
+{
+    inbound_msg_t msg = {0};
+    strncpy(msg.text, "What's the current status?", sizeof(msg.text) - 1);
+    msg.source = MSG_SOURCE_EINK;
+    msg.chat_id = 0;
+    message_bus_post_inbound(s_bus, &msg, pdMS_TO_TICKS(100));
+}
+
+static void eink_render_task(void *arg)
 {
     while (1) {
-        eink_button_t btn = hal_eink_poll_button();
-        switch (btn) {
-        case EINK_BTN_CONFIRM: {
-            inbound_msg_t msg = {0};
-            strncpy(msg.text, "What's the current status?", sizeof(msg.text) - 1);
-            msg.source = MSG_SOURCE_EINK;
-            msg.chat_id = 0;
-            message_bus_post_inbound(s_bus, &msg, pdMS_TO_TICKS(100));
-            break;
-        }
-        case EINK_BTN_BACK:
-            ESP_LOGI(TAG, "BACK pressed — sleeping display");
-            hal_eink_sleep();
-            break;
-        default:
-            break;
-        }
+        hal_screen_tick();
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
@@ -71,7 +70,7 @@ static esp_err_t eink_start(message_bus_t *bus)
 
     hal_eink_show("ESPClaw", "Ready. Press CONFIRM to ask for status.", true);
 
-    xTaskCreate(eink_button_task, "eink_btn", CHANNEL_TASK_STACK_SIZE, NULL,
+    xTaskCreate(eink_render_task, "eink_render", EINK_RENDER_TASK_STACK_SIZE, NULL,
                 CHANNEL_TASK_PRIORITY, NULL);
 
     ESP_LOGI(TAG, "E-ink display channel started");

@@ -31,7 +31,8 @@ Xteink X4 是一台基于 ESP32-C3 的电子纸阅读器硬件。ESPClaw 通过
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk)（一个硬件无关的电子纸固件
 SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC 和 **SD 卡**，并
 新增了一个 `eink` 通道：agent 的回复会渲染到屏幕上，CONFIRM 键触发一次状态查
-询，BACK 键让屏幕休眠。
+询，BACK 键让屏幕休眠。agent 还可以用 `eink_draw_screen`/`eink_show_image`
+工具自己设计屏幕内容或显示 SD 卡上的图片（见下文"屏幕绘制能力"）。
 
 **架构说明**：FreeInk SDK 是基于 Arduino-ESP32 核心的 C++ 库，而 ESPClaw 主体
 是纯 C 的原生 ESP-IDF 项目。集成方式是：
@@ -52,10 +53,10 @@ SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC �
   ESPCLAW_BOARD=xteink_x4`）时才会被顶层 `CMakeLists.txt` 的
   `EXTRA_COMPONENT_DIRS` 发现；其他所有板子的构建完全看不到它，也不会拉取
   Arduino-ESP32/SdFat 依赖，固件体积和依赖树都不受影响。
-- 屏幕上的文字渲染是 ESPClaw 自带的一个极简 5x7 位图字体
-  （`components/xteink_x4/src/eink_font5x7.c`），直接写入 FreeInk
-  `FreeInkDisplay` 暴露的原始 1bpp 帧缓冲区，而不是使用 FreeInk 更重的
-  `FreeInkUI` 阅读器组件库。
+- 屏幕绘制走 FreeInk 自己的 UI 库 `FreeInkUI`（含内置 Noto Sans 字体，零配
+  置即可用）+ `FreeInkApp`（屏幕切换/输入路由的运行时）——见下文"屏幕绘制
+  能力"。ESPClaw 早期手搓的 5x7 位图字体已删除，被 `FreeInkUI` 自带字体取
+  代。
 - **SD 卡为什么必须走 FreeInk 的 `SDCardManager`，而不是 ESP-IDF 原生的
   `esp_vfs_fat_sdspi_mount()`**：X4 的 SD 卡和显示屏共用同一条 SPI 总线
   （`BoardConfig.h` 里 SD 的 `sclk`/`mosi` 是 `PIN_UNASSIGNED`，复用显示屏的
@@ -79,6 +80,38 @@ SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC �
 - 对话历史（原来纯内存、重启即丢）现在也会持久化到
   `/espclaw/session.jsonl`，每次消息后整体重写（历史条数本来就有限，
   `MAX_HISTORY_TURNS`），重启时自动回放。
+
+**屏幕绘制能力**：
+
+- `components/xteink_x4/` 现在还打包了 FreeInk 的 `FreeInkUI`（沉浸式/立即
+  模式 UI 组件库，零外部依赖）——直接从 `third_party/freeink-sdk` 里 glob
+  编译，不需要额外子模块。`FreeInkApp`（屏幕运行时：切屏、重绘、`invalidate()`
+  刷新提示）就定义在 `FreeInkUI` 内部的 `FreeInkApp.h` 里，不是单独的库。
+- 新增 `components/xteink_x4/include/hal_screen.h`：agent 通过
+  `hal_screen_begin/add_text/add_rect/add_line/add_image/commit` 这几个纯 C
+  函数一点点搭一屏内容，由**一个** C++ `ScreenFn`（`FreeInkApp` 的屏幕渲染
+  函数是普通函数指针，不能带闭包）读取这份数据每帧重绘——`main/` 那边完全
+  不知道背后是 C++。
+- 对应的 agent 工具：`eink_draw_screen`（一次调用描述一整屏：可选标题 +
+  `elements` 字段——**不是 JSON**，是一行一条指令的迷你 DSL，
+  `TEXT x,y,w,h,bold,text` / `RECT x,y,w,h,filled` / `LINE x0,y0,x1,y1` /
+  `IMAGE x,y,path`——因为 `json_util.c` 没有 JSON 数组解析能力，而
+  `agent_loop.c` 每轮最多 5 次工具调用，一个原语一个工具根本画不完一屏）和
+  `eink_show_image`（在 SD 卡上放一张自制的原始 BW1 格式图片，直接显示，不
+  支持 JPEG/PNG 解码）。坐标系是面板原生 800x480 横屏（`FreeInkUI` 的
+  `DisplayTarget` 默认会把宽>高的面板自动转成竖屏坐标系，这里显式传了
+  `Orientation::LandscapeCounterClockwise` 关掉这个自动旋转，否则画的东西
+  在实机上会转向 90°）。
+- CONFIRM/BACK 这两个全局快捷键**没有**走 `FreeInkApp::on()` 的动作分发：
+  agent 用原始绘图指令画出来的屏幕不会注册任何可交互元素，
+  `InteractionBuffer::routeAgainst()` 因此永远找不到目标可以分发——所以这
+  两个键改成直接读 `InputSnapshot.confirm`/`.back`，`FreeInkApp` 仍然负责
+  屏幕切换/重绘，`on()` 也留着，方便以后哪个屏幕加了真正可交互的组件。
+- 图片格式是 ESPClaw 自定义的极简原始格式（非 JPEG/PNG，这块开发环境不引入
+  图像解码器）：`u16 width, u16 height`（小端）后面跟按行、MSB 优先、置位
+  =墨色（黑）打包的 1bpp 数据——注意这和 `FreeInkDisplay` 自己原始帧缓冲区
+  "置位=白"的约定是**相反**的极性，只影响准备图片素材的人，ESPClaw 自己两
+  边都没搞反。
 
 **⚠️ 未经实机验证**：引脚定义（SCLK8/MOSI10/CS21/DC4/RST5/BUSY6、SD
 MISO7/CS12、ADC 按键、电池 ADC0、16MB DIO Flash）直接取自 FreeInk SDK 的

@@ -27,7 +27,7 @@ ESP-IDF 5.5 纯 C AI 助手固件，支持 ESP32-C3 / C5 / S3。
 - [x] Step 8.5 — ESP32-S3 支持（无 PSRAM 配置）
 - [ ] Step 9 — 生产就绪（OTA + 启动保护）← 下一步
 - [ ] Step 10 — S3 全功能（文件系统 + WebSocket，需 PSRAM）
-- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡桥接，⚠️ 未经实机验证）
+- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡/FreeInkUI 屏幕绘制，⚠️ 未经实机验证）
 
 **代码量：8,478 行 | 59 个源文件 | 固件 ~920KB**
 
@@ -271,8 +271,8 @@ ESP-IDF 项目——两者构建体系完全不同（FreeInk 只提供 PlatformI
   API（引脚定义、`FreeInkDisplay`/`InputManager`/`BatteryMonitor`/
   `SDCardManager` 方法签名、官方 ESP-IDF-as-component 文档），但没有实际跑过
   `idf.py build`。
-- 只对接了 FreeInk 的显示/按键/电池/SD 卡能力，没有引入触摸 / 前光等其余
-  FreeInk 库。
+- 只对接了 FreeInk 的显示/按键/电池/SD 卡/UI 能力，没有引入触摸（X4 本身无
+  触摸屏硬件）/ 前光等其余 FreeInk 库。
 - 未处理 OTA/深度睡眠电源策略与 e-ink 刷新节奏的协同（当前每条消息都用
   `FULL_REFRESH`，简单但较慢）。
 
@@ -308,6 +308,52 @@ CS，且要求**先于**显示屏初始化（和最初的直觉相反，源码�
   ESP32-C3，agent task 栈只有 8KB，这个项目已经因为同类问题栽过一次跟头
   （Step 8.3 的 Telegram 静态缓冲区修复），这里延用同样的前提（同一时刻只
   有一个 agent task 处理一条消息）。
+
+### 12.5 屏幕绘制能力：FreeInkUI + FreeInkApp (已完成，⚠️ 未经实机验证)
+
+让 agent 能真正"设计"屏幕内容，而不是只有固定的标题+正文一种布局；同时支
+持显示 SD 卡上的图片。用户明确要求尽量用 FreeInk 自己的 UI 栈：`FreeInkUI`
+负责绘制，`FreeInkApp`（其实就在 `FreeInkUI` 内部的 `FreeInkApp.h` 里，不
+是独立的库）负责屏幕切换和输入路由。
+
+**关键约束（决定了整个设计）**：
+1. `FreeInkUI` 的 `DrawTarget` 有真正的通用绘图原语（`fill`/`stroke`/
+   `line`/`text`/`bitmap`，通过 `screen.target()` 拿到），还自带一套内置
+   字体（Noto Sans），于是 ESPClaw 早期手搓的 5x7 字体/自绘文字换行代码整
+   个删掉了，不再需要。
+2. `FreeInkApp` 的 `ScreenFn` 是**普通函数指针**（`void(*)(Screen&,void*)`，
+   不能带闭包），而屏幕内容是运行时/agent 决定的——所以只能有一个（或极少
+   数）C++ 渲染函数，从一个 `void*` 状态结构里读数据画。另外
+   `agent_loop.c` 每轮最多 `MAX_TOOL_ROUNDS`（X4 上是 5）次工具调用、每次
+   只处理一个 `tool_use`——工具一个原语一个的设计（画字、画框各一个工具）
+   4 次调用就用完了，根本不够"设计一屏"，所以改成一个工具描述一整屏。
+3. `FreeInkApp::on()` 的动作分发只会发给**当前聚焦**的可交互元素
+   （`InteractionBuffer::routeAgainst()`），agent 用原始绘图原语画出来的屏
+   幕不会注册任何可交互元素，所以 CONFIRM/BACK 永远走不到 `on()`。这两个
+   全局快捷键改成直接查 `hal_screen_tick()` 里的 `InputSnapshot`，
+   `FreeInkApp` 还是负责屏幕切换/重绘。
+
+**改动范围**：
+- `components/xteink_x4/CMakeLists.txt`：加一条 `FreeInkUI/src/*.cpp` 的
+  glob + 一条 include 目录（`FreeInkUI` 零依赖、无内部条件编译宏，比
+  `FreeInkDisplay` 好接得多）。
+- `components/xteink_x4/include/hal_screen.h`（新增）：
+  `hal_screen_begin/add_text/add_rect/add_line/add_image/commit` +
+  `hal_screen_tick()`。实现在 `eink_bridge.cpp` 里（复用已有的
+  `s_display`/`s_input`），不单开 `.cpp`。
+- **朝向坑**：X4 面板原生 800x480 横屏，但 `DisplayTarget` 的 4 参构造函数
+  只要宽>高就自动转成竖屏坐标系——不注意会导致画的东西在实机上转 90°。这
+  里显式用 5 参构造传 `Orientation::LandscapeCounterClockwise`（读
+  `plot()` 源码确认这是恒等映射），坐标系保持和面板物理像素一致。
+- `main/tool/tool_eink_draw.c`（新增）：`eink_draw_screen`（`elements` 字
+  段是换行分隔的迷你 DSL，不是 JSON数组——`json_util.c` 没有数组解析能力）
+  + `eink_show_image`（SD 卡上的自定义原始 BW1 图片，非 JPEG/PNG）。
+- `main/channel/channel_eink.c`：按键轮询任务改名 `eink_render_task`，改调
+  `hal_screen_tick()`；新增 `eink_on_confirm()` 给 C++ 那边的全局热键调用。
+- `hal_eink_poll_button()`、手搓字体 `eink_font5x7.c`/`.h` 全部删除。
+- `hal_eink_show()` 签名不变（`channel_eink.c` 的 `eink_post()` 零改动），
+  内部改成走一个专门的、内容更长（不受 `EINK_SCREEN_TEXT_MAX_LEN` 96 字节
+  限制）的 `message_screen_fn`，和 agent 画的通用 spec 分开。
 
 ---
 
