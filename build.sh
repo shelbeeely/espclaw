@@ -28,6 +28,7 @@ get_board_config() {
         c3)            echo "esp32c3:sdkconfig.defaults.esp32c3" ;;
         c5)            echo "esp32c5:sdkconfig.defaults.esp32c5" ;;
         s3)            echo "esp32s3:sdkconfig.defaults.esp32s3" ;;
+        xteink_x4)     echo "esp32c3:sdkconfig.defaults.xteink_x4" ;;
         *)             echo "" ;;
     esac
 }
@@ -48,6 +49,7 @@ show_help() {
     echo "  c3            - 通用 ESP32C3 开发板"
     echo "  c5            - 通用 ESP32C5 开发板"
     echo "  s3            - 通用 ESP32S3 开发板"
+    echo "  xteink_x4     - Xteink X4 e-ink 阅读器 (ESP32C3 + FreeInk SDK, 未经实机验证)"
     echo ""
     echo "操作:"
     echo "  build    - 仅编译"
@@ -79,7 +81,7 @@ ACTION=${2:-all}
 CONFIG_STR=$(get_board_config "$BOARD")
 if [ -z "$CONFIG_STR" ]; then
     log_error "未知板子: $BOARD"
-    echo "支持的板子: xiao_c3 xiao_c5 xiao_c6 xiao_s3 xiao_s3_sense xiao_s3_plus c3 c5 s3"
+    echo "支持的板子: xiao_c3 xiao_c5 xiao_c6 xiao_s3 xiao_s3_sense xiao_s3_plus c3 c5 s3 xteink_x4"
     exit 1
 fi
 
@@ -101,6 +103,14 @@ fi
 
 # IDF 通用参数（ESP-IDF 5.5 正确语法）
 IDF_ARGS="-D SDKCONFIG=${SDKCONFIG_FILE} -D SDKCONFIG_DEFAULTS=\"${SDKDEFAULTS}\""
+
+# Xteink X4 需要 FreeInk SDK 子模块 + components/xteink_x4 桥接组件
+if [ "$BOARD" = "xteink_x4" ]; then
+    IDF_ARGS="${IDF_ARGS} -D ESPCLAW_BOARD=xteink_x4"
+    if [ ! -f "third_party/freeink-sdk/libs/hardware/BoardConfig/include/BoardConfig.h" ]; then
+        log_error "third_party/freeink-sdk 子模块为空。请先运行: git submodule update --init --recursive"
+    fi
+fi
 
 # 检测串口
 detect_port() {

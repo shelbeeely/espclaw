@@ -24,6 +24,7 @@ typedef enum {
     MSG_SOURCE_PUSHPLUS  = 10,  /* One-way notification */
     MSG_SOURCE_BARK      = 11,  /* One-way notification */
     MSG_SOURCE_MQTT      = 12,  /* Bidirectional IoT control */
+    MSG_SOURCE_EINK      = 13,  /* Xteink X4 e-ink display + buttons */
 } message_source_t;
 
 /* Inbound message (any channel -> agent) */

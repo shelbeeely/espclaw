@@ -284,6 +284,25 @@ menu "ESPClaw Configuration"
                   - mqtt://test.mosquitto.org
                   - mqtt://broker.hivemq.com
 
+        # ---------------------------------------------------------------------
+        # Xteink X4 e-ink display channel (FreeInk SDK bridge)
+        # ---------------------------------------------------------------------
+        config ESPCLAW_CHANNEL_EINK
+            bool "Enable Xteink X4 e-ink display channel"
+            default n
+            depends on IDF_TARGET_ESP32C3
+            help
+                Renders agent replies on the Xteink X4's SSD1677 e-paper panel
+                and reads its buttons (CONFIRM = ask for status, BACK = sleep
+                the display), via the FreeInk SDK (github.com/Free-Ink/freeink-sdk)
+                vendored as a git submodule under third_party/freeink-sdk.
+
+                Only meaningful when building with `./build.sh xteink_x4` (or
+                `-D ESPCLAW_BOARD=xteink_x4`), which adds components/xteink_x4
+                to the build. Pulls in the Arduino-ESP32 core as an ESP-IDF
+                component. NOT YET VERIFIED on physical hardware — see
+                BOARDS.md.
+
         config ESPCLAW_MQTT_USERNAME
             string "MQTT Username (optional)"
             default ""

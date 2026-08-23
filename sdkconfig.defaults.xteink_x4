@@ -1,0 +1,70 @@
+# ESPClaw for the Xteink X4 e-reader
+# Hardware: ESP32-C3, 16MB DIO flash, no PSRAM, SSD1677 800x480 e-paper panel
+# Display/buttons/battery are driven by the FreeInk SDK
+# (github.com/Free-Ink/freeink-sdk) as an ESP-IDF component — see BOARDS.md.
+#
+# STATUS: pin assignments come straight from FreeInk's own BoardConfig.h
+# (XTEINK_X4 profile) and the build has been reasoned through against real
+# FreeInk/Arduino-ESP32 source, but this board has NOT been flash-tested on
+# physical hardware. Treat it like the project's other "compiled but
+# unverified" channels (see README.md).
+#
+# Before building: `git submodule update --init --recursive` to fetch
+# third_party/freeink-sdk.
+
+# Size optimization (limited resources, same as other C3 boards)
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Nano printf (saves ~30KB)
+CONFIG_NEWLIB_NANO_FORMAT=y
+
+# Disable WPA3 (saves ~20KB)
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
+
+# TLS content length limits (saves SRAM)
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
+
+# Task stacks (minimal)
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+
+# Flash: the X4 module is wired for 16MB DIO (matches FreeInk SDK's own
+# platformio.sample.ini base config for this board).
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16mb.csv"
+
+# Disable unused features
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_LWIP_IPV6=n
+CONFIG_ESP_HTTPS_SERVER_ENABLE=n
+CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=n
+
+# --- FreeInk / Arduino-ESP32-as-a-component requirements ---
+# https://docs.espressif.com/projects/arduino-esp32/en/latest/esp-idf_component.html
+
+# The Arduino core requires a 1000Hz FreeRTOS tick.
+CONFIG_FREERTOS_HZ=1000
+
+# We call initArduino() ourselves from app_main() (see main.c); Arduino must
+# NOT provide its own app_main()/setup()/loop() task. This also removes
+# Arduino's entire main.cpp body (including its own Serial.begin() on boot),
+# which is why the e-ink bridge can safely link the Arduino core without
+# fighting ESPClaw's own channel_serial.c for the USB-Serial-JTAG peripheral
+# — see components/xteink_x4/src/eink_bridge.cpp for the full argument. The
+# bridge itself must never call Serial.begin()/print() to keep it that way.
+CONFIG_AUTOSTART_ARDUINO=n
+
+# Enable the e-ink display/button/battery channel (FreeInk SDK bridge)
+CONFIG_ESPCLAW_CHANNEL_EINK=y
+
+# --- GPIO tool safety lockdown ---
+# Every GPIO on the X4 is already committed to the display (SPI + DC/RST/BUSY),
+# buttons (ADC ladder), battery ADC, SD card and USB — there is no free pin
+# for the generic gpio_write/gpio_read tools to touch safely. MIN>MAX makes
+# hal_gpio_is_allowed() reject every pin (see hal_gpio.c); override in
+# sdkconfig.user if your unit has extra wired pads.
+CONFIG_ESPCLAW_GPIO_MIN_PIN=48
+CONFIG_ESPCLAW_GPIO_MAX_PIN=0
+CONFIG_ESPCLAW_GPIO_ALLOWED_PINS=""

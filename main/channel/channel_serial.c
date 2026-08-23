@@ -158,6 +158,10 @@ static void serial_input_task(void *arg)
 extern void mqtt_post(const char *text);
 #endif
 
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+extern void eink_post(const char *text);
+#endif
+
 static void serial_output_task(void *arg)
 {
     outbound_msg_t msg;
@@ -178,6 +182,11 @@ static void serial_output_task(void *arg)
 #ifdef CONFIG_ESPCLAW_CHANNEL_MQTT
             case MSG_SOURCE_MQTT:
                 mqtt_post(msg.text);
+                break;
+#endif
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+            case MSG_SOURCE_EINK:
+                eink_post(msg.text);
                 break;
 #endif
             default:

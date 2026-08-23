@@ -27,6 +27,7 @@ ESP-IDF 5.5 纯 C AI 助手固件，支持 ESP32-C3 / C5 / S3。
 - [x] Step 8.5 — ESP32-S3 支持（无 PSRAM 配置）
 - [ ] Step 9 — 生产就绪（OTA + 启动保护）← 下一步
 - [ ] Step 10 — S3 全功能（文件系统 + WebSocket，需 PSRAM）
+- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键桥接，⚠️ 未经实机验证）
 
 **代码量：8,478 行 | 59 个源文件 | 固件 ~920KB**
 
@@ -229,6 +230,50 @@ idf.py menuconfig
 | **驱动插件** | 📋 | ❌ | ❌ | ❌ |
 
 > **ESPClaw 核心价值**: 在 $2 的 ESP32-C3/C5 上实现完整 AI Agent + 20 个工具 + 10 个通知通道 + 硬件控制，无需 PSRAM。同类项目需要 ESP32-S3 ($5) 或云服务器才能实现同等功能。
+
+---
+
+## Step 12: Xteink X4 移植 (已完成，⚠️ 未经实机验证)
+
+### 12.1 目标
+
+让 ESPClaw 跑在 [Xteink X4](https://github.com/Free-Ink/freeink-sdk) 电子纸
+阅读器（ESP32-C3 + SSD1677 800x480）上，屏幕/按键/电池由
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) 驱动。
+
+### 12.2 架构
+
+FreeInk SDK 是 C++ / Arduino-ESP32 核心的库，而 ESPClaw 是纯 C 的原生
+ESP-IDF 项目——两者构建体系完全不同（FreeInk 只提供 PlatformIO
+`library.json`，没有任何 ESP-IDF `CMakeLists.txt`）。采用的桥接方案：
+
+- `third_party/freeink-sdk`：FreeInk SDK 的 git 子模块。
+- `components/xteink_x4/`：ESPClaw 自己编写的 ESP-IDF 组件，把
+  `BoardConfig`/`FreeInkDisplay`/`InputManager`/`BatteryMonitor`/
+  `XteinkDetect` 包装成组件，并通过 IDF Component Manager 依赖官方
+  `espressif/arduino-esp32`（遵循其 "Arduino as an ESP-IDF component" 文档：
+  `CONFIG_AUTOSTART_ARDUINO=n` + 自己在 `app_main()` 里调用
+  `initArduino()`）。对 `main/` 只暴露一个纯 C 头文件 `hal_eink.h`。
+  该组件目录只在 `-D ESPCLAW_BOARD=xteink_x4` 时被顶层 CMakeLists.txt
+  发现，不影响其它任何板子的构建/依赖/体积。
+- `main/channel/channel_eink.c`：新增 `eink` 通道（`MSG_SOURCE_EINK`）。
+  agent 回复渲染到屏幕（ESPClaw 自带的极简 5x7 位图字体，直接写
+  `FreeInkDisplay` 的 1bpp 帧缓冲，未使用更重的 `FreeInkUI` 阅读器组件库）；
+  CONFIRM 键触发状态查询，BACK 键休眠屏幕。
+- GPIO 安全：X4 的全部引脚都已分配给显示屏/按键/电池/SD/USB，
+  `sdkconfig.defaults.xteink_x4` 默认关闭了通用 `gpio_write`/`gpio_read` 工具
+  的引脚范围。
+
+### 12.3 已知限制
+
+- **未经实机验证**：这个开发环境没有 ESP-IDF 工具链、也没有真实的 Xteink X4
+  硬件，所有集成都是对照 FreeInk SDK 与 arduino-esp32 的真实源码手工核对
+  API（引脚定义、`FreeInkDisplay`/`InputManager`/`BatteryMonitor` 方法签名、
+  官方 ESP-IDF-as-component 文档），但没有实际跑过 `idf.py build`。
+- 只对接了 FreeInk 的显示/按键/电池能力，没有引入 SD 卡 / 触摸 / 前光等其余
+  FreeInk 库。
+- 未处理 OTA/深度睡眠电源策略与 e-ink 刷新节奏的协同（当前每条消息都用
+  `FULL_REFRESH`，简单但较慢）。
 
 ---
 

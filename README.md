@@ -56,6 +56,7 @@ See [BOARDS.md](BOARDS.md) for detailed board configurations and memory optimiza
 | XIAO ESP32S3 | S3 | 8MB | 8MB Octal | `xiao_s3` |
 | XIAO ESP32S3 Sense | S3 | 8MB | 8MB Octal | `xiao_s3_sense` |
 | XIAO ESP32S3 Plus | S3 | 16MB | 8MB Octal | `xiao_s3_plus` |
+| [Xteink X4](https://github.com/Free-Ink/freeink-sdk) e-ink reader ⚠️ unverified | C3 | 16MB | - | `xteink_x4` |
 
 ## Quick Start
 
@@ -84,6 +85,10 @@ See [BOARDS.md](BOARDS.md) for detailed board configurations and memory optimiza
 ./build.sh s3 flash    # ESP32-S3 DevKit
 ./build.sh c5 flash    # ESP32-C5 DevKit
 ./build.sh c3 flash    # ESP32-C3 DevKit
+
+# Xteink X4 e-ink reader (FreeInk SDK, ⚠️ compiled but not flash-tested — see BOARDS.md)
+git submodule update --init --recursive
+./build.sh xteink_x4 build
 ```
 
 ### Manual Build
@@ -186,8 +191,12 @@ idf.py menuconfig
 | Lark | Outbound | Feishu bot + signature | WIP |
 | Pushplus | Outbound | Unified push service | WIP |
 | Bark | Outbound | iOS push notification | WIP |
+| E-ink (Xteink X4) | Bidirectional | On-device display + buttons via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
 
-All channels are conditionally compiled via `CONFIG_ESPCLAW_CHANNEL_xxx`.
+All channels are conditionally compiled via `CONFIG_ESPCLAW_CHANNEL_xxx`. The
+e-ink channel is additionally only ever built for the `xteink_x4` board — see
+[BOARDS.md](BOARDS.md#xteink-x4-e-ink-阅读器freeink-sdk-️-未经实机验证) for
+how it's wired up and its current verification status.
 
 ## MQTT Configuration
 

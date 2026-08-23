@@ -55,6 +55,10 @@ extern const channel_ops_t bark_channel_ops;
 extern const channel_ops_t mqtt_channel_ops;
 #endif
 
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+extern const channel_ops_t eink_channel_ops;
+#endif
+
 /* Channel registry array (conditionally populated) */
 static const channel_ops_t *s_channels[] = {
     /* Bidirectional channels */
@@ -89,6 +93,9 @@ static const channel_ops_t *s_channels[] = {
 #endif
 #ifdef CONFIG_ESPCLAW_CHANNEL_MQTT
     &mqtt_channel_ops,
+#endif
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    &eink_channel_ops,
 #endif
 };
 

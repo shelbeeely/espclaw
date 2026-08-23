@@ -34,6 +34,10 @@
 #include "service/cron_service.h"
 #include "util/ratelimit.h"
 
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+#include "hal_eink.h"
+#endif
+
 static const char *TAG = "espclaw";
 static message_bus_t s_bus;
 
@@ -53,6 +57,12 @@ void app_main(void)
     printf("  Mode: single-core\n");
 #endif
     printf("=============================\n\n");
+
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    /* 1.5 Bring up the Arduino-ESP32 core once, before anything else touches
+     * NVS/PSRAM. Never touches Serial/USB — see hal_eink.h. */
+    espclaw_arduino_bootstrap();
+#endif
 
     /* 2. NVS init */
     esp_err_t err = nvs_mgr_init();

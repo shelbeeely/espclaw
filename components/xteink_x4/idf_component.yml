@@ -1,0 +1,11 @@
+## IDF Component Manager Manifest File
+##
+## Only ever discovered when building the `xteink_x4` board (see the
+## EXTRA_COMPONENT_DIRS gate in the project's top-level CMakeLists.txt), so
+## this dependency is never resolved/downloaded for any other ESPClaw board.
+description: "ESPClaw <-> FreeInk SDK bridge for the Xteink X4 (ESP32-C3 + SSD1677 800x480 e-paper)"
+dependencies:
+  idf:
+    version: ">=5.3,<6.2"
+  espressif/arduino-esp32:
+    version: ">=3.0.0,<4.0.0"

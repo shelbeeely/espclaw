@@ -77,4 +77,10 @@ const char *mqtt_get_cmd_topic(void);
 const char *mqtt_get_response_topic(void);
 #endif
 
+/* --- Xteink X4 e-ink display channel --- */
+
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+void eink_post(const char *text);
+#endif
+
 #endif /* CHANNEL_H */

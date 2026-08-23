@@ -89,6 +89,21 @@ if(CONFIG_ESPCLAW_CHANNEL_MQTT)
     message(STATUS "ESPClaw: MQTT channel enabled")
 endif()
 
+if(CONFIG_ESPCLAW_CHANNEL_EINK)
+    list(APPEND SRCS "channel/channel_eink.c")
+    message(STATUS "ESPClaw: Xteink X4 e-ink channel enabled")
+endif()
+
+# Only pull in the FreeInk/Arduino bridge component when the e-ink channel is
+# enabled (only true for the xteink_x4 board's sdkconfig.defaults). On every
+# other board this component isn't even discovered by CMake (see the
+# top-level CMakeLists.txt's EXTRA_COMPONENT_DIRS gate), so REQUIRES-ing it
+# unconditionally would break every other build.
+set(ESPCLAW_EXTRA_REQUIRES "")
+if(CONFIG_ESPCLAW_CHANNEL_EINK)
+    list(APPEND ESPCLAW_EXTRA_REQUIRES xteink_x4)
+endif()
+
 idf_component_register(
     SRCS ${SRCS}
     INCLUDE_DIRS "."
@@ -97,4 +112,5 @@ idf_component_register(
         esp_wifi driver
         esp_http_client esp-tls mbedtls
         mqtt json
+        ${ESPCLAW_EXTRA_REQUIRES}
 )

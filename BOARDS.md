@@ -21,6 +21,58 @@
 | ESP32-C5 DevKit | C5 | 4MB | 无 | `sdkconfig.defaults.esp32c5` |
 | ESP32-S3 DevKit | S3 | 4MB | 无 | `sdkconfig.defaults.esp32s3` |
 
+### Xteink X4 e-ink 阅读器（FreeInk SDK，⚠️ 未经实机验证）
+
+| 板子 | 芯片 | Flash | 显示屏 | 配置文件 |
+|------|------|-------|--------|----------|
+| Xteink X4 | C3 | 16MB DIO | SSD1677 800x480 e-paper | `sdkconfig.defaults.xteink_x4` |
+
+Xteink X4 是一台基于 ESP32-C3 的电子纸阅读器硬件。ESPClaw 通过
+[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk)（一个硬件无关的电子纸固件
+SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键和电池 ADC，并新增了一个
+`eink` 通道：agent 的回复会渲染到屏幕上，CONFIRM 键触发一次状态查询，BACK 键
+让屏幕休眠。
+
+**架构说明**：FreeInk SDK 是基于 Arduino-ESP32 核心的 C++ 库，而 ESPClaw 主体
+是纯 C 的原生 ESP-IDF 项目。集成方式是：
+
+- `third_party/freeink-sdk` — FreeInk SDK 的 git 子模块（首次构建前需要
+  `git submodule update --init --recursive`）。
+- `components/xteink_x4/` — ESPClaw 自己编写的桥接组件：用 CMake 把 FreeInk 的
+  `BoardConfig` / `FreeInkDisplay` / `InputManager` / `BatteryMonitor` /
+  `XteinkDetect` 库包装成 ESP-IDF 组件（上游只提供 PlatformIO 的
+  `library.json`，没有 CMakeLists.txt），并通过 IDF Component Manager 依赖
+  `espressif/arduino-esp32` 组件。对外只暴露一个纯 C 头文件
+  `hal_eink.h`，`main/channel/channel_eink.c` 只需要包含这一个头文件，完全不
+  需要知道背后是 C++ / Arduino。
+- 这个组件目录**只有在** `./build.sh xteink_x4`（即 `-D
+  ESPCLAW_BOARD=xteink_x4`）时才会被顶层 `CMakeLists.txt` 的
+  `EXTRA_COMPONENT_DIRS` 发现；其他所有板子的构建完全看不到它，也不会拉取
+  Arduino-ESP32 依赖，固件体积和依赖树都不受影响。
+- 屏幕上的文字渲染是 ESPClaw 自带的一个极简 5x7 位图字体
+  （`components/xteink_x4/src/eink_font5x7.c`），直接写入 FreeInk
+  `FreeInkDisplay` 暴露的原始 1bpp 帧缓冲区，而不是使用 FreeInk 更重的
+  `FreeInkUI` 阅读器组件库。
+
+**⚠️ 未经实机验证**：引脚定义（SCLK8/MOSI10/CS21/DC4/RST5/BUSY6、ADC 按键、
+电池 ADC0、16MB DIO Flash）直接取自 FreeInk SDK 的 `BoardConfig.h`
+（`XTEINK_X4` profile）与其 `platformio.sample.ini`，集成过程也对照了
+Arduino-ESP32 官方的 "Arduino as an ESP-IDF component" 文档，但这个开发环境
+没有真实的 Xteink X4 硬件、也没有 ESP-IDF 工具链可以实际编译烧录验证。请把它
+当作和项目里其它"能编译但未在真机验证"的通道（DingTalk/Discord/Slack 等）
+同等对待——**烧录前请先自行 `idf.py build` 确认能编译**，并在真机上测试。
+
+由于 X4 的全部 GPIO 都已分配给显示屏/按键/电池/SD/USB，`xteink_x4` 的
+sdkconfig 默认**关闭了通用 `gpio_write`/`gpio_read` 工具**（`GPIO_MIN_PIN` >
+`GPIO_MAX_PIN`，见 `sdkconfig.defaults.xteink_x4` 注释）；如果你的机器有额外
+引出的焊盘，可以在 `sdkconfig.user` 里覆盖。
+
+```bash
+git submodule update --init --recursive
+./build.sh xteink_x4 build   # 先只编译，确认能过
+./build.sh xteink_x4 flash   # 确认硬件在手后再烧录
+```
+
 ## 快速开始
 
 ### 使用构建脚本（推荐）
