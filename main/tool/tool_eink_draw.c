@@ -20,6 +20,8 @@
  *   RECT x,y,w,h,filled
  *   LINE x0,y0,x1,y1
  *   IMAGE x,y,path            (path is everything after the 2nd comma)
+ *   ICON x,y,size,name        (built-in icon, no SD file needed; size is
+ *                              16 or 24, name is one of EINK_ICON_NAMES)
  *
  * Coordinates are in the panel's native landscape 800x480 logical frame
  * (see eink_bridge.cpp's ORIENTATION doc comment). Unrecognized lines and
@@ -73,6 +75,15 @@ static void eink_draw_apply_line(char *line, int *ok_count, int *skip_count)
         if (sscanf(line + 6, "%d,%d,%n", &x, &y, &consumed) == 2) {
             const char *path = line + 6 + consumed;
             if (hal_screen_add_image((int16_t)x, (int16_t)y, path)) {
+                (*ok_count)++;
+                return;
+            }
+        }
+    } else if (strncmp(line, "ICON ", 5) == 0) {
+        int size;
+        if (sscanf(line + 5, "%d,%d,%d,%n", &x, &y, &size, &consumed) == 3) {
+            const char *name = line + 5 + consumed;
+            if (hal_screen_add_icon((int16_t)x, (int16_t)y, (uint8_t)size, name)) {
                 (*ok_count)++;
                 return;
             }

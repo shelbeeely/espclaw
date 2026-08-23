@@ -180,8 +180,14 @@ idf.py menuconfig
 On `xteink_x4`, `memory_*` is backed by the SD card instead of NVS (see
 [BOARDS.md](BOARDS.md)) — larger values, real deletion, same tool names and
 schemas everywhere else. `eink_draw_screen`/`eink_show_image` let the agent
-compose its own screen layouts (text/rects/lines) or show a pre-made picture
-from the SD card, via FreeInk's own `FreeInkUI`/`FreeInkApp` UI stack.
+compose its own screen layouts (text/rects/lines/built-in icons) or show a
+pre-made picture from the SD card, via FreeInk's own `FreeInkUI`/`FreeInkApp`
+UI stack. Icons are a fixed set of 28 (battery, wifi, bell, chevrons,
+settings, etc., at 16px/24px) rasterized once offline from
+[Lucide](https://github.com/lucide-icons/lucide) SVGs and compiled into
+flash — no on-device SVG rendering or JSON-driven "Generated Screens"
+(`freeink-sdk`'s `gen_screen.py`) involved, since that tool is for a
+hand-authored *fixed* screen, not agent-composed runtime content.
 
 ### Notification Channels (10)
 

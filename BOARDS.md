@@ -95,13 +95,33 @@ SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC �
 - 对应的 agent 工具：`eink_draw_screen`（一次调用描述一整屏：可选标题 +
   `elements` 字段——**不是 JSON**，是一行一条指令的迷你 DSL，
   `TEXT x,y,w,h,bold,text` / `RECT x,y,w,h,filled` / `LINE x0,y0,x1,y1` /
-  `IMAGE x,y,path`——因为 `json_util.c` 没有 JSON 数组解析能力，而
-  `agent_loop.c` 每轮最多 5 次工具调用，一个原语一个工具根本画不完一屏）和
-  `eink_show_image`（在 SD 卡上放一张自制的原始 BW1 格式图片，直接显示，不
-  支持 JPEG/PNG 解码）。坐标系是面板原生 800x480 横屏（`FreeInkUI` 的
-  `DisplayTarget` 默认会把宽>高的面板自动转成竖屏坐标系，这里显式传了
-  `Orientation::LandscapeCounterClockwise` 关掉这个自动旋转，否则画的东西
-  在实机上会转向 90°）。
+  `IMAGE x,y,path` / `ICON x,y,size,name`——因为 `json_util.c` 没有 JSON 数组
+  解析能力，而 `agent_loop.c` 每轮最多 5 次工具调用，一个原语一个工具根本画
+  不完一屏）和 `eink_show_image`（在 SD 卡上放一张自制的原始 BW1 格式图片，
+  直接显示，不支持 JPEG/PNG 解码）。坐标系是面板原生 800x480 横屏
+  （`FreeInkUI` 的 `DisplayTarget` 默认会把宽>高的面板自动转成竖屏坐标系，
+  这里显式传了 `Orientation::LandscapeCounterClockwise` 关掉这个自动旋转，
+  否则画的东西在实机上会转向 90°）。
+- **内置图标**（`ICON x,y,size,name`）：`components/xteink_x4/` 还打包了
+  FreeInk 的 `Icons` 库（`libs/assets/Icons/include/Icon.h`，只是一个头文件
+  里的 `freeink::Icon` 结构体定义，零 C++ 依赖）。真正的图标位图数据不是在
+  ESPClaw 构建时生成的——`gen_icons.py` 需要 `rsvg-convert` + Pillow 把
+  [Lucide](https://github.com/lucide-icons/lucide)（ISC 协议）的 SVG 栅格化成
+  1bpp 位图，这类工具链不该出现在固件构建里。所以这一步离线做了一次：用真
+  实的 Lucide SVG 跑了一遍 `gen_icons.py`，把生成结果提交为
+  `components/xteink_x4/src/icons_gen.h`（28 个图标 × 16px/24px 两种尺寸，
+  共 56 个 `freeink::Icon` 常量），ESPClaw 自己的构建只是把这份已经生成好的
+  静态数据编译进 flash，不需要 Python/SVG 工具链。`eink_bridge.cpp` 里一张
+  `kIconTable[]` 静态表按 (name, size) 查找，渲染时通过 `FreeInkUIIcon.h` 的
+  `bitmapFromIcon()` 转成 `DrawTarget::bitmap()` 认得的 `Mask1` 格式（这是
+  `Icon` 自己的位极性约定：置位=透明/不画，清零=画黑，和上面 `IMAGE` 用的
+  `BW1`——置位=墨色——刚好相反，两边分别在各自的 `BitmapFormat` 分支里正确
+  处理，不会混淆）。完整图标名单见
+  `components/xteink_x4/include/hal_screen.h` 的 `EINK_ICON_NAMES`（也会原样
+  出现在 `eink_draw_screen` 的工具说明里，agent 不用查文档）：电池/充电、
+  WiFi/WiFi 断开、铃铛/静音、勾选、关闭、四个方向的箭头、设置、书本（含展
+  开）、时钟、消息、邮件、太阳/月亮、SD 卡、图片、提醒/成功/警告/信息、温
+  度计、信号，共 28 个。
 - CONFIRM/BACK 这两个全局快捷键**没有**走 `FreeInkApp::on()` 的动作分发：
   agent 用原始绘图指令画出来的屏幕不会注册任何可交互元素，
   `InteractionBuffer::routeAgainst()` 因此永远找不到目标可以分发——所以这

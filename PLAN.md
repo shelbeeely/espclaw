@@ -27,7 +27,7 @@ ESP-IDF 5.5 纯 C AI 助手固件，支持 ESP32-C3 / C5 / S3。
 - [x] Step 8.5 — ESP32-S3 支持（无 PSRAM 配置）
 - [ ] Step 9 — 生产就绪（OTA + 启动保护）← 下一步
 - [ ] Step 10 — S3 全功能（文件系统 + WebSocket，需 PSRAM）
-- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡/FreeInkUI 屏幕绘制，⚠️ 未经实机验证）
+- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡/FreeInkUI 屏幕绘制/内置图标，⚠️ 未经实机验证）
 
 **代码量：8,478 行 | 59 个源文件 | 固件 ~920KB**
 
@@ -354,6 +354,53 @@ CS，且要求**先于**显示屏初始化（和最初的直觉相反，源码�
 - `hal_eink_show()` 签名不变（`channel_eink.c` 的 `eink_post()` 零改动），
   内部改成走一个专门的、内容更长（不受 `EINK_SCREEN_TEXT_MAX_LEN` 96 字节
   限制）的 `message_screen_fn`，和 agent 画的通用 spec 分开。
+
+### 12.6 内置图标：Lucide + FreeInk 的 Icons 库 (已完成，⚠️ 未经实机验证)
+
+用户问"能不能渲染字体和图标"——字体在 12.5 已经靠 `FreeInkUI` 自带的 Noto
+Sans 解决了，图标是单独一块：FreeInk 有专门的 `Icons` 库
+（`libs/assets/Icons`），但它只是一个头文件里的 `freeink::Icon` 结构体定
+义，真正的位图数据要靠 `tools/gen_icons.py` 从 Lucide 的 SVG **离线**栅格化
+出来（需要 `rsvg-convert` + Pillow，这套工具链不该也不能出现在 ESPClaw 固
+件的 `idf.py build` 里）。
+
+同一位用户还问了 FreeInk 文档里的 ["Generated Screens"]
+(https://github.com/Free-Ink/freeink-sdk/blob/main/docs/freeink-ui.md#generated-screens)
+（`tools/gen_screen.py`）有没有在用——**没有，而且不应该用**：读了
+`docs/freeink-ui.md` 里那一节原文，`gen_screen.py` 是把一份人工写好的
+JSON 组件描述**离线编译**成一份固定的、静态的 C++ 屏幕函数，文档原话是
+"firmware carries no JSON parser or GUI-builder runtime"——即，设计好的是
+一屏**写死不变**的界面。这和 ESPClaw 需要的东西（agent 每次对话运行时决定
+画什么）正好相反；12.5 里自己写的换行分隔迷你 DSL + `tool_eink_draw.c` 解
+释器就是这个"运行时动态"用例该有的对应物，`gen_screen.py` 更适合以后要做
+一屏人工设计、真正带交互控件的固定菜单（比如一个正经的设置页）时再用，不
+是当前场景。
+
+**做法**：和 `gen_screen.py` 一样离线跑一次 `gen_icons.py`（这次是真的
+`rsvg-convert`/Pillow 环境，从真实的 Lucide SVG 源码跑出来的，不是编出来
+的位图数据），选了 28 个界面常用图标（电池/WiFi/铃铛/勾选/关闭/四向箭头/
+设置/书本/时钟/消息/邮件/日夜/SD卡/图片/提醒类/温度计/信号），16px 和
+24px 各一份（共 56 个 `freeink::Icon` 常量），生成结果原样提交为
+`components/xteink_x4/src/icons_gen.h`——ESPClaw 自己的构建从始至终不跑
+Python，只是把这份已经生成好的静态数据编译进 flash。
+
+**改动范围**：
+- `components/xteink_x4/CMakeLists.txt`：新增一条 `PRIV_INCLUDE_DIRS`
+  （`libs/assets/Icons/include`，纯头文件，不需要 `.cpp` glob）。
+- `components/xteink_x4/src/icons_gen.h`（新增，生成产物，勿手改）+
+  `components/xteink_x4/src/eink_bridge.cpp`：新增 `ELEM_ICON` 元素类型、
+  按 (name, size) 线性查找的 `kIconTable[56]` 静态表、`hal_screen_add_icon()`
+  实现，渲染时用 `FreeInkUIIcon.h` 的 `bitmapFromIcon()` 把 `freeink::Icon`
+  转成 `DrawTarget::bitmap()` 认得的 `BitmapRef`（`Mask1` 格式——注意这和
+  `IMAGE` 用的 `BW1` 位极性刚好相反：`Mask1` 置位=透明、清零=画黑，`BW1`
+  置位=墨色；两边分别在 `DrawTarget::bitmap()` 的对应 `BitmapFormat` 分支里
+  处理，不会混）。
+- `components/xteink_x4/include/hal_screen.h`：新增 `hal_screen_add_icon()`
+  + `EINK_ICON_NAMES`/`EINK_ICON_SIZES` 宏（图标名单单一数据源，工具schema
+  和 mini-DSL 文档都引用它，不会各写各的漂移）。
+- `main/tool/tool_eink_draw.c`：mini-DSL 新增 `ICON x,y,size,name` 指令。
+- `main/tool/builtin_tools.def`：`eink_draw_screen` 的工具描述里加上
+  `ICON` 语法说明，图标名单直接用 `EINK_ICON_NAMES` 宏展开，不重复维护。
 
 ---
 

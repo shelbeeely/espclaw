@@ -63,6 +63,28 @@ bool hal_screen_add_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1);
 bool hal_screen_add_image(int16_t x, int16_t y, const char *path);
 
 /*
+ * Draws a built-in icon (a fixed, compiled-in set generated once offline
+ * from real Lucide SVGs — see components/xteink_x4/src/icons_gen.h; there
+ * is no on-device SVG rendering). `size` must be 16 or 24 (the sizes that
+ * were generated); `name` is the icon's alias, not the raw Lucide name —
+ * see EINK_ICON_NAMES below for the full list. Returns false for an
+ * unknown name/size pair, out-of-bounds placement, or a full element
+ * table.
+ */
+bool hal_screen_add_icon(int16_t x, int16_t y, uint8_t size, const char *name);
+
+/* Every valid `name` for hal_screen_add_icon()/the ICON mini-DSL command,
+ * space-separated, for tool schemas and error messages. Available at both
+ * 16 and 24px (EINK_ICON_SIZES). Keep in sync with the manifest used to
+ * generate icons_gen.h. */
+#define EINK_ICON_NAMES \
+    "battery battery_charging wifi wifi_off bell bell_off check close " \
+    "chevron_left chevron_right chevron_up chevron_down settings book " \
+    "book_open clock message mail sun moon sd image alert success " \
+    "warning info thermometer signal"
+#define EINK_ICON_SIZES "16 24"
+
+/*
  * Swap the pending spec in as active and mark the display dirty.
  * full_refresh requests a slower FULL_REFRESH (clears ghosting) instead of
  * FAST_REFRESH; the actual panel push happens on the next hal_screen_tick().

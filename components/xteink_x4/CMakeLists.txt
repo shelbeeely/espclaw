@@ -21,6 +21,10 @@
 #                        runtime — dependency-free, freestanding C++17, no
 #                        internal driver-selection macros, so a plain glob
 #                        of its one src/*.cpp is all it needs)
+#   - Icons            (header-only freeink::Icon struct definition, from
+#                        libs/assets/Icons/include/Icon.h — the actual icon
+#                        BITMAPS are NOT generated at ESPClaw build time; see
+#                        src/icons_gen.h, generated once offline)
 #
 # Every FreeInk driver file is guarded internally by `#if FREEINK_DRIVER_*`
 # (derived from -DFREEINK_DEVICE_X4=1 below), so globbing the whole
@@ -100,6 +104,7 @@ idf_component_register(
         "${FREEINK_LIBS_DIR}/hardware/XteinkDetect/include"
         "${FREEINK_LIBS_DIR}/hardware/SDCardManager/include"
         "${FREEINK_LIBS_DIR}/ui/FreeInkUI/include"
+        "${FREEINK_LIBS_DIR}/assets/Icons/include"
         "${SDFAT_DIR}/src"
     REQUIRES arduino-esp32
 )

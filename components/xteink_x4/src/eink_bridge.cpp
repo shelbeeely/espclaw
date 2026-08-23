@@ -59,6 +59,9 @@
 #include <FreeInkApp.h>
 #include <FreeInkUIDisplayTarget.h>
 #include <FreeInkUIInputManager.h>
+#include <Icon.h>
+#include <FreeInkUIIcon.h>
+#include "icons_gen.h"
 
 #include <cstring>
 #include <cstdint>
@@ -95,15 +98,98 @@ App *s_app = nullptr;
  * hal_screen.h's doc comment for the model.
  * ------------------------------------------------------------------------ */
 
-enum elem_type_t { ELEM_TEXT, ELEM_RECT, ELEM_LINE, ELEM_IMAGE };
+enum elem_type_t { ELEM_TEXT, ELEM_RECT, ELEM_LINE, ELEM_IMAGE, ELEM_ICON };
 
 struct screen_elem_t {
     elem_type_t type;
-    int16_t x, y, w, h; /* LINE reuses (x,y)/(w,h) as endpoint 0 / endpoint 1 */
+    int16_t x, y, w, h; /* LINE reuses (x,y)/(w,h) as endpoint 0 / endpoint 1.
+                          * ICON reuses w as the requested size (icons are
+                          * square; h is unused). */
     bool filled;
     bool bold;
-    char text[EINK_SCREEN_TEXT_MAX_LEN]; /* TEXT content, or IMAGE's SD path */
+    char text[EINK_SCREEN_TEXT_MAX_LEN]; /* TEXT content, IMAGE's SD path, or ICON's name */
 };
+
+/* Fixed, compiled-in icon set — generated once offline from real Lucide
+ * SVGs (icons_gen.h), no on-device SVG rendering. Table built once from
+ * that generated data so hal_screen_add_icon()/draw_elements() can look
+ * icons up by (name, size) in O(n) over a small, fixed n. */
+struct icon_entry_t {
+    const char *name;
+    uint8_t size;
+    const freeink::Icon *icon;
+};
+
+static const icon_entry_t kIconTable[] = {
+    {"battery", 16, &icon_battery_16},
+    {"battery", 24, &icon_battery_24},
+    {"battery_charging", 16, &icon_battery_charging_16},
+    {"battery_charging", 24, &icon_battery_charging_24},
+    {"wifi", 16, &icon_wifi_16},
+    {"wifi", 24, &icon_wifi_24},
+    {"wifi_off", 16, &icon_wifi_off_16},
+    {"wifi_off", 24, &icon_wifi_off_24},
+    {"bell", 16, &icon_bell_16},
+    {"bell", 24, &icon_bell_24},
+    {"bell_off", 16, &icon_bell_off_16},
+    {"bell_off", 24, &icon_bell_off_24},
+    {"check", 16, &icon_check_16},
+    {"check", 24, &icon_check_24},
+    {"close", 16, &icon_close_16},
+    {"close", 24, &icon_close_24},
+    {"chevron_left", 16, &icon_chevron_left_16},
+    {"chevron_left", 24, &icon_chevron_left_24},
+    {"chevron_right", 16, &icon_chevron_right_16},
+    {"chevron_right", 24, &icon_chevron_right_24},
+    {"chevron_up", 16, &icon_chevron_up_16},
+    {"chevron_up", 24, &icon_chevron_up_24},
+    {"chevron_down", 16, &icon_chevron_down_16},
+    {"chevron_down", 24, &icon_chevron_down_24},
+    {"settings", 16, &icon_settings_16},
+    {"settings", 24, &icon_settings_24},
+    {"book", 16, &icon_book_16},
+    {"book", 24, &icon_book_24},
+    {"book_open", 16, &icon_book_open_16},
+    {"book_open", 24, &icon_book_open_24},
+    {"clock", 16, &icon_clock_16},
+    {"clock", 24, &icon_clock_24},
+    {"message", 16, &icon_message_16},
+    {"message", 24, &icon_message_24},
+    {"mail", 16, &icon_mail_16},
+    {"mail", 24, &icon_mail_24},
+    {"sun", 16, &icon_sun_16},
+    {"sun", 24, &icon_sun_24},
+    {"moon", 16, &icon_moon_16},
+    {"moon", 24, &icon_moon_24},
+    {"sd", 16, &icon_sd_16},
+    {"sd", 24, &icon_sd_24},
+    {"image", 16, &icon_image_16},
+    {"image", 24, &icon_image_24},
+    {"alert", 16, &icon_alert_16},
+    {"alert", 24, &icon_alert_24},
+    {"success", 16, &icon_success_16},
+    {"success", 24, &icon_success_24},
+    {"warning", 16, &icon_warning_16},
+    {"warning", 24, &icon_warning_24},
+    {"info", 16, &icon_info_16},
+    {"info", 24, &icon_info_24},
+    {"thermometer", 16, &icon_thermometer_16},
+    {"thermometer", 24, &icon_thermometer_24},
+    {"signal", 16, &icon_signal_16},
+    {"signal", 24, &icon_signal_24},
+};
+constexpr size_t kIconTableLen = sizeof(kIconTable) / sizeof(kIconTable[0]);
+
+const freeink::Icon *find_icon(const char *name, uint8_t size)
+{
+    if (!name) return nullptr;
+    for (size_t i = 0; i < kIconTableLen; i++) {
+        if (kIconTable[i].size == size && strcmp(kIconTable[i].name, name) == 0) {
+            return kIconTable[i].icon;
+        }
+    }
+    return nullptr;
+}
 
 struct screen_spec_t {
     bool has_header = false;
@@ -192,6 +278,13 @@ void draw_elements(ScreenT &screen, const screen_spec_t &spec)
             BitmapRef bmp{pixels, iw, ih, BitmapFormat::BW1, /*progmem=*/false};
             Rect ir{e.x, e.y, (int16_t)(e.w > 0 ? e.w : iw), (int16_t)(e.h > 0 ? e.h : ih)};
             screen.target().bitmap(ir, bmp, BitmapMode::Contain);
+            break;
+        }
+        case ELEM_ICON: {
+            const freeink::Icon *icon = find_icon(e.text, (uint8_t)e.w);
+            if (!icon) break;
+            Rect ir{e.x, e.y, e.w, e.w};
+            screen.target().bitmap(ir, freeink::ui::bitmapFromIcon(*icon), BitmapMode::Center);
             break;
         }
         }
@@ -388,6 +481,23 @@ extern "C" bool hal_screen_add_image(int16_t x, int16_t y, const char *path)
     e.filled = false;
     e.bold = false;
     strncpy(e.text, path, sizeof(e.text) - 1);
+    e.text[sizeof(e.text) - 1] = '\0';
+    s_pending_spec.count++;
+    return true;
+}
+
+extern "C" bool hal_screen_add_icon(int16_t x, int16_t y, uint8_t size, const char *name)
+{
+    if (!find_icon(name, size)) return false;
+    if (!spec_in_bounds(x, y, (int16_t)size, (int16_t)size)) return false;
+    if (s_pending_spec.count >= EINK_SCREEN_MAX_ELEMENTS) return false;
+
+    screen_elem_t &e = s_pending_spec.elements[s_pending_spec.count];
+    e.type = ELEM_ICON;
+    e.x = x; e.y = y; e.w = (int16_t)size; e.h = 0;
+    e.filled = false;
+    e.bold = false;
+    strncpy(e.text, name, sizeof(e.text) - 1);
     e.text[sizeof(e.text) - 1] = '\0';
     s_pending_spec.count++;
     return true;

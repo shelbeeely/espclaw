@@ -176,8 +176,9 @@ TOOL_ENTRY("eink_draw_screen",
     "one drawing command per line (newline-separated, NOT JSON): "
     "'TEXT x,y,w,h,bold,text' | 'RECT x,y,w,h,filled' | 'LINE x0,y0,x1,y1' | "
     "'IMAGE x,y,path' (path relative to /data, a raw-BW1 image file, not "
-    "JPEG/PNG). bold/filled are 0 or 1. Use eink_show_image instead for a "
-    "single full-screen picture.",
+    "JPEG/PNG) | 'ICON x,y,size,name' (built-in icon, no SD file needed; "
+    "size is 16 or 24; name is one of: " EINK_ICON_NAMES "). bold/filled are "
+    "0 or 1. Use eink_show_image instead for a single full-screen picture.",
     "{\"type\":\"object\",\"properties\":{"
       "\"header\":{\"type\":\"string\",\"description\":\"Optional title bar text\"},"
       "\"elements\":{\"type\":\"string\"},"
