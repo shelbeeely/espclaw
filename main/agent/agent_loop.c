@@ -89,7 +89,13 @@ static void agent_task(void *arg)
     char *sys_prompt  = ESPCLAW_MALLOC(SYSTEM_PROMPT_BUF_SIZE);
     char *tool_id     = malloc(64);
     char *tool_name   = malloc(32);
-    char *tool_input  = malloc(256);
+    /* MAX_MESSAGE_LEN, not a smaller literal: tool_input is copied verbatim
+     * into conversation_msg_t.content (MAX_MESSAGE_LEN, messages.h) by
+     * session_append_tool_use() below, so anything this buffer could hold
+     * that content can't would just be re-truncated there anyway. Tools
+     * that accept a structured JSON payload (e.g. the eink display_screen
+     * tool) size their own limits assuming this is the real ceiling. */
+    char *tool_input  = malloc(MAX_MESSAGE_LEN);
     char *tool_result = malloc(TOOL_RESULT_BUF_SIZE);
 
     if (!msgs_json || !tools_json || !reply || !sys_prompt ||
@@ -177,7 +183,7 @@ static void agent_task(void *arg)
             if (try_dispatch_tool(reply,
                                    tool_id,    64,
                                    tool_name,  32,
-                                   tool_input, 256,
+                                   tool_input, MAX_MESSAGE_LEN,
                                    tool_result, TOOL_RESULT_BUF_SIZE)) {
                 session_append_tool_use(&s_session, tool_id, tool_name, tool_input);
                 session_append_tool_result(&s_session, tool_id, tool_result);

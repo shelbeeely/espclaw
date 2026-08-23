@@ -1,33 +1,23 @@
 /*
  * ESPClaw - tool/tool_eink_draw.c
  * E-ink screen composition tools (Xteink X4 only). Included directly by
- * tool_registry.c (not a standalone TU), AFTER tool_sd.c — reuses that
- * file's static sd_tool_resolve_path() helper for eink_show_image's path
- * argument (same textual-inclusion-into-one-TU trick tool_registry.c
- * already relies on for every tool_*.c file).
+ * tool_registry.c (not a standalone TU).
  *
- * eink_draw_screen's `elements` field is a small newline-delimited mini-DSL
- * (one drawing command per line), not JSON: main/util/json_util.c has no
- * array-of-objects parser (json_get_str/json_get_int only ever find the
- * FIRST occurrence of a key anywhere in the string, with no per-element
- * scoping), and main/agent/agent_loop.c allows at most MAX_TOOL_ROUNDS (5
- * on this board) tool calls per turn — a tool-per-drawing-primitive design
- * would leave no room to actually compose a screen. One call to
- * eink_draw_screen describes the whole thing.
+ * Three tools, not one per screen component: `display_screen`,
+ * `update_screen`, `close_screen`. `display_screen`'s `children` argument
+ * is the SAME JSON schema FreeInk's own offline "Generated Screens" tool
+ * compiles (freeink-sdk/libs/ui/FreeInkUI/tools/gen_screen.py,
+ * docs/freeink-ui.md#generated-screens) — this board interprets it at
+ * runtime instead (components/xteink_x4/src/screen_json.cpp is the
+ * interpreter; read that file for exactly which component `type`s v1
+ * supports and its two ESPClaw-specific schema extensions). This file's
+ * only job is pulling the `children` array out of the tool call's JSON as
+ * one opaque string and handing it to hal_screen_display()/
+ * hal_screen_update() — it does not itself understand the schema.
  *
- *   TEXT x,y,w,h,bold,text   (text is everything after the 5th comma, may
- *                              itself contain commas)
- *   RECT x,y,w,h,filled
- *   LINE x0,y0,x1,y1
- *   IMAGE x,y,path            (path is everything after the 2nd comma)
- *   ICON x,y,size,name        (built-in icon, no SD file needed; size is
- *                              16 or 24, name is one of EINK_ICON_NAMES)
- *
- * Coordinates are in the panel's native landscape 800x480 logical frame
- * (see eink_bridge.cpp's ORIENTATION doc comment). Unrecognized lines and
- * elements hal_screen_add_*() rejects (out of bounds, table full) are
- * skipped and counted, not fatal — eink_draw_screen still commits whatever
- * did parse/fit and reports the skip count so the agent can adjust.
+ * Coordinates (the "image" extension's x/y/w/h) are in the panel's native
+ * landscape 800x480 logical frame (see eink_bridge.cpp's ORIENTATION doc
+ * comment).
  */
 #include "hal_screen.h"
 #include "util/json_util.h"
@@ -36,136 +26,90 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool tool_eink_draw_screen(const char *input_json, char *result_buf, size_t result_sz)
+static bool tool_eink_display_screen(const char *input_json, char *result_buf, size_t result_sz)
 __attribute__((unused));
-static bool tool_eink_show_image(const char *input_json, char *result_buf, size_t result_sz)
+static bool tool_eink_update_screen(const char *input_json, char *result_buf, size_t result_sz)
+__attribute__((unused));
+static bool tool_eink_close_screen(const char *input_json, char *result_buf, size_t result_sz)
 __attribute__((unused));
 
-#define EINK_TOOL_ELEMENTS_MAX_LEN 2048
+/* `children` can never be larger than the whole tool call's input JSON
+ * (MAX_MESSAGE_LEN, config.h — the ceiling agent_loop.c's tool_input
+ * buffer enforces on every tool call), so that's this buffer's natural
+ * size too. */
+#define EINK_TOOL_CHILDREN_MAX_LEN MAX_MESSAGE_LEN
+#define EINK_TOOL_SCREEN_ID_MAX_LEN 40
 
-static void eink_draw_apply_line(char *line, int *ok_count, int *skip_count)
+static bool eink_extract_children(const char *input_json, char *out, size_t out_sz, char *result_buf,
+                                   size_t result_sz)
 {
-    int x, y, w, h, flag;
-    int consumed;
-
-    if (strncmp(line, "TEXT ", 5) == 0) {
-        if (sscanf(line + 5, "%d,%d,%d,%d,%d,%n", &x, &y, &w, &h, &flag, &consumed) == 5) {
-            const char *text = line + 5 + consumed;
-            if (hal_screen_add_text((int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, flag != 0, text)) {
-                (*ok_count)++;
-                return;
-            }
-        }
-    } else if (strncmp(line, "RECT ", 5) == 0) {
-        if (sscanf(line + 5, "%d,%d,%d,%d,%d", &x, &y, &w, &h, &flag) == 5) {
-            if (hal_screen_add_rect((int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, flag != 0)) {
-                (*ok_count)++;
-                return;
-            }
-        }
-    } else if (strncmp(line, "LINE ", 5) == 0) {
-        int x1, y1;
-        if (sscanf(line + 5, "%d,%d,%d,%d", &x, &y, &x1, &y1) == 4) {
-            if (hal_screen_add_line((int16_t)x, (int16_t)y, (int16_t)x1, (int16_t)y1)) {
-                (*ok_count)++;
-                return;
-            }
-        }
-    } else if (strncmp(line, "IMAGE ", 6) == 0) {
-        if (sscanf(line + 6, "%d,%d,%n", &x, &y, &consumed) == 2) {
-            const char *path = line + 6 + consumed;
-            if (hal_screen_add_image((int16_t)x, (int16_t)y, path)) {
-                (*ok_count)++;
-                return;
-            }
-        }
-    } else if (strncmp(line, "ICON ", 5) == 0) {
-        int size;
-        if (sscanf(line + 5, "%d,%d,%d,%n", &x, &y, &size, &consumed) == 3) {
-            const char *name = line + 5 + consumed;
-            if (hal_screen_add_icon((int16_t)x, (int16_t)y, (uint8_t)size, name)) {
-                (*ok_count)++;
-                return;
-            }
-        }
+    const char *arr = json_get_object(input_json, "children");
+    if (!arr) {
+        snprintf(result_buf, result_sz, "Error: missing children array");
+        return false;
     }
-    (*skip_count)++;
-}
-
-static bool tool_eink_draw_screen(const char *input_json, char *result_buf, size_t result_sz)
-{
-    static char header[EINK_SCREEN_HEADER_MAX_LEN];
-    static char elements[EINK_TOOL_ELEMENTS_MAX_LEN];
-    bool full_refresh = false;
-
-    header[0] = '\0';
-    json_get_str(input_json, "header", header, sizeof(header)); /* optional */
-
-    if (!json_get_str(input_json, "elements", elements, sizeof(elements))) {
-        elements[0] = '\0';
-    }
-    /* full_refresh is declared as an integer (0/1), not a JSON boolean, in
-     * the tool schema: json_get_int() uses strtol() and would silently
-     * never match a literal `true`/`false` token, matching gpio_write's
-     * existing "0=LOW,1=HIGH" convention rather than introducing a
-     * boolean-typed field this codebase's JSON parser can't read. */
-    int full_refresh_i = 0;
-    if (json_get_int(input_json, "full_refresh", &full_refresh_i)) full_refresh = (full_refresh_i != 0);
-
-    hal_screen_begin(header[0] ? header : NULL);
-
-    int ok_count = 0, skip_count = 0;
-    char *saveptr = NULL;
-    char *line = strtok_r(elements, "\n", &saveptr);
-    while (line) {
-        /* Strip a trailing \r in case the model sends CRLF. */
-        size_t len = strlen(line);
-        if (len > 0 && line[len - 1] == '\r') line[len - 1] = '\0';
-        if (line[0] != '\0') eink_draw_apply_line(line, &ok_count, &skip_count);
-        line = strtok_r(NULL, "\n", &saveptr);
-    }
-
-    hal_screen_commit(full_refresh);
-
-    if (skip_count > 0) {
-        snprintf(result_buf, result_sz, "Screen updated: %d element(s) drawn, %d skipped (bad syntax or out of bounds)",
-                 ok_count, skip_count);
-    } else {
-        snprintf(result_buf, result_sz, "Screen updated: %d element(s) drawn", ok_count);
+    if (json_copy_object(arr, out, out_sz) < 0) {
+        snprintf(result_buf, result_sz, "Error: children too large (payload must fit the tool call's %d-byte limit)",
+                 (int)MAX_MESSAGE_LEN);
+        return false;
     }
     return true;
 }
 
-static bool tool_eink_show_image(const char *input_json, char *result_buf, size_t result_sz)
+static bool tool_eink_display_screen(const char *input_json, char *result_buf, size_t result_sz)
 {
-    static char user_path[SD_TOOL_MAX_PATH_LEN];
-    char path[SD_TOOL_MAX_PATH_LEN + 16];
-    int x = 0, y = 0;
-    bool full_refresh = false;
+    static char screen_id[EINK_TOOL_SCREEN_ID_MAX_LEN];
+    static char children[EINK_TOOL_CHILDREN_MAX_LEN];
 
-    if (!json_get_str(input_json, "path", user_path, sizeof(user_path)) || user_path[0] == '\0') {
-        snprintf(result_buf, result_sz, "Error: missing path");
-        return false;
-    }
-    /* sd_tool_resolve_path() is defined (static) in tool_sd.c, included
-     * into this same translation unit earlier by tool_registry.c. */
-    if (!sd_tool_resolve_path(user_path, path, sizeof(path))) {
-        snprintf(result_buf, result_sz, "Error: invalid path");
-        return false;
-    }
-    (void)json_get_int(input_json, "x", &x);
-    (void)json_get_int(input_json, "y", &y);
-    int full_refresh_i = 0;
-    if (json_get_int(input_json, "full_refresh", &full_refresh_i)) full_refresh = (full_refresh_i != 0);
+    screen_id[0] = '\0';
+    json_get_str(input_json, "screen", screen_id, sizeof(screen_id)); /* optional */
 
-    hal_screen_begin(NULL);
-    if (!hal_screen_add_image((int16_t)x, (int16_t)y, path)) {
+    if (!eink_extract_children(input_json, children, sizeof(children), result_buf, result_sz)) return false;
+
+    /* full_refresh: an integer (0/1), not a JSON boolean — json_get_int()
+     * uses strtol() and can't match a literal true/false token, matching
+     * gpio_write's existing "0=LOW,1=HIGH" convention. Default true:
+     * display_screen is a navigation (a new screen), which reads better
+     * with a clean full refresh than fast/ghosted. */
+    int full_refresh_i = 1;
+    json_get_int(input_json, "full_refresh", &full_refresh_i);
+
+    if (!hal_screen_display(screen_id[0] ? screen_id : NULL, children, full_refresh_i != 0)) {
         snprintf(result_buf, result_sz,
-                 "Error: could not show %s (missing, too large, wrong format, or out of bounds)", path);
+                 "Error: could not display screen (bad JSON, an unsupported component type, or too many "
+                 "components/list items/footer buttons/actions for one screen)");
         return false;
     }
-    hal_screen_commit(full_refresh);
+    snprintf(result_buf, result_sz, "Screen '%s' displayed", screen_id[0] ? screen_id : "(unnamed)");
+    return true;
+}
 
-    snprintf(result_buf, result_sz, "Showing %s", path);
+static bool tool_eink_update_screen(const char *input_json, char *result_buf, size_t result_sz)
+{
+    static char children[EINK_TOOL_CHILDREN_MAX_LEN];
+
+    if (!eink_extract_children(input_json, children, sizeof(children), result_buf, result_sz)) return false;
+
+    /* Default false: update_screen redraws the current screen's content in
+     * place, not a navigation — fast refresh reads better here. */
+    int full_refresh_i = 0;
+    json_get_int(input_json, "full_refresh", &full_refresh_i);
+
+    if (!hal_screen_update(children, full_refresh_i != 0)) {
+        snprintf(result_buf, result_sz,
+                 "Error: could not update screen (no screen is currently displayed — call display_screen first — "
+                 "or the JSON was bad, used an unsupported component type, or overflowed a component/list-item/"
+                 "footer-button/action table)");
+        return false;
+    }
+    snprintf(result_buf, result_sz, "Screen updated");
+    return true;
+}
+
+static bool tool_eink_close_screen(const char *input_json, char *result_buf, size_t result_sz)
+{
+    (void)input_json;
+    hal_screen_close();
+    snprintf(result_buf, result_sz, "Screen closed");
     return true;
 }

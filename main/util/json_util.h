@@ -9,6 +9,10 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*
  * Extract a string field value from JSON object (first occurrence).
  * e.g. json_get_str("{\"name\":\"gpio_write\"}", "name", buf, sizeof(buf))
@@ -42,5 +46,21 @@ int json_copy_object(const char *src, char *dst, size_t dst_sz);
  * Converts \" → ", \n → newline, \\ → \, etc.
  */
 void json_unescape(char *buf);
+
+/*
+ * Returns a pointer to the start of the Nth (0-based) top-level element of
+ * a JSON array string (as returned by json_get_object()/json_copy_object(),
+ * or any pointer whose first non-space character is '['), and writes its
+ * byte length to *len_out. Elements may themselves be objects/arrays/
+ * strings containing commas/brackets — only top-level depth is counted, the
+ * same brace/bracket/string tracking json_copy_object() uses. Returns NULL
+ * (and does not touch *len_out) if array_json isn't an array or index is
+ * out of range.
+ */
+const char *json_array_element(const char *array_json, int index, size_t *len_out);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* JSON_UTIL_H */

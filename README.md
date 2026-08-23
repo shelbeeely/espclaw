@@ -163,7 +163,7 @@ idf.py menuconfig
 
 ## Features
 
-### Built-in Tools (20, +6 on `xteink_x4`)
+### Built-in Tools (20, +7 on `xteink_x4`)
 
 | Category | Tools | Count |
 |----------|-------|-------|
@@ -175,19 +175,26 @@ idf.py menuconfig
 | Persona | `set_persona`, `get_persona` | 2 |
 | Network | `wifi_scan`, `get_network_info` | 2 |
 | SD card (`xteink_x4` only) | `sd_write_file`, `sd_read_file`, `sd_list_files`, `sd_delete_file` | 4 |
-| E-ink screen (`xteink_x4` only) | `eink_draw_screen`, `eink_show_image` | 2 |
+| E-ink screen (`xteink_x4` only) | `display_screen`, `update_screen`, `close_screen` | 3 |
 
 On `xteink_x4`, `memory_*` is backed by the SD card instead of NVS (see
 [BOARDS.md](BOARDS.md)) — larger values, real deletion, same tool names and
-schemas everywhere else. `eink_draw_screen`/`eink_show_image` let the agent
-compose its own screen layouts (text/rects/lines/built-in icons) or show a
-pre-made picture from the SD card, via FreeInk's own `FreeInkUI`/`FreeInkApp`
-UI stack. Icons are a fixed set of 28 (battery, wifi, bell, chevrons,
-settings, etc., at 16px/24px) rasterized once offline from
+schemas everywhere else. `display_screen`/`update_screen`/`close_screen` let
+the agent compose an entire screen — headers, navigable lists, footer
+buttons, text, a built-in icon, an SD-card picture — in one call, using the
+*same* JSON schema FreeInk's own offline "Generated Screens" tool
+(`freeink-sdk`'s `gen_screen.py`, see
+[docs/freeink-ui.md#generated-screens](https://github.com/Free-Ink/freeink-sdk/blob/main/docs/freeink-ui.md#generated-screens))
+compiles into a fixed screen — except this board interprets it at *runtime*
+(`components/xteink_x4/src/screen_json.cpp`), so the agent composes a new
+screen every turn instead of picking among ones someone pre-compiled. List
+navigation (UP/DOWN) and selection focus are handled entirely on-device by
+FreeInk's own UI stack — only a CONFIRM/footer-button selection round-trips
+back to the agent, as an inbound message naming whichever `action` the
+screen declared. Icons (an ESPClaw-only schema extension, `"icon"` on a list
+item) are a fixed set of 28 rasterized once offline from
 [Lucide](https://github.com/lucide-icons/lucide) SVGs and compiled into
-flash — no on-device SVG rendering or JSON-driven "Generated Screens"
-(`freeink-sdk`'s `gen_screen.py`) involved, since that tool is for a
-hand-authored *fixed* screen, not agent-composed runtime content.
+flash — no on-device SVG rendering.
 
 ### Notification Channels (10)
 

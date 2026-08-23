@@ -124,6 +124,59 @@ int json_copy_object(const char *src, char *dst, size_t dst_sz)
     return (int)pos;
 }
 
+const char *json_array_element(const char *array_json, int index, size_t *len_out)
+{
+    if (!array_json || index < 0 || !len_out) return NULL;
+    const char *p = array_json;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p != '[') return NULL;
+    p++;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    if (*p == ']') return NULL; /* empty array */
+
+    int depth = 1; /* inside the outer [ ] */
+    bool in_string = false;
+    int cur_index = 0;
+    const char *elem_start = p;
+
+    for (; *p; p++) {
+        char c = *p;
+        if (in_string) {
+            if (c == '\\' && p[1]) { p++; continue; }
+            if (c == '"') in_string = false;
+            continue;
+        }
+        if (c == '"') { in_string = true; continue; }
+        if (c == '{' || c == '[') { depth++; continue; }
+        if (c == '}') { depth--; continue; }
+        if (c == ']') {
+            depth--;
+            if (depth == 0) {
+                if (cur_index != index) return NULL;
+                const char *e = p;
+                while (e > elem_start && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) e--;
+                *len_out = (size_t)(e - elem_start);
+                return elem_start;
+            }
+            continue;
+        }
+        if (c == ',' && depth == 1) {
+            if (cur_index == index) {
+                const char *e = p;
+                while (e > elem_start && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) e--;
+                *len_out = (size_t)(e - elem_start);
+                return elem_start;
+            }
+            cur_index++;
+            const char *q = p + 1;
+            while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+            elem_start = q;
+            continue;
+        }
+    }
+    return NULL; /* malformed: no closing ] found */
+}
+
 void json_unescape(char *buf)
 {
     char *r = buf, *w = buf;

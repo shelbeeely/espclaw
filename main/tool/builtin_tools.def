@@ -170,29 +170,54 @@ TOOL_ENTRY("sd_delete_file",
     "\"required\":[\"path\"]}",
     tool_sd_delete_file)
 
-/* E-ink screen composition (Xteink X4 only) */
-TOOL_ENTRY("eink_draw_screen",
-    "Draw a screen on the e-paper display (800x480 landscape). `elements` is "
-    "one drawing command per line (newline-separated, NOT JSON): "
-    "'TEXT x,y,w,h,bold,text' | 'RECT x,y,w,h,filled' | 'LINE x0,y0,x1,y1' | "
-    "'IMAGE x,y,path' (path relative to /data, a raw-BW1 image file, not "
-    "JPEG/PNG) | 'ICON x,y,size,name' (built-in icon, no SD file needed; "
-    "size is 16 or 24; name is one of: " EINK_ICON_NAMES "). bold/filled are "
-    "0 or 1. Use eink_show_image instead for a single full-screen picture.",
+/* E-ink screen composition (Xteink X4 only). `children` is FreeInk's own
+ * "Generated Screens" schema (gen_screen.py/docs/freeink-ui.md
+ * #generated-screens), interpreted at runtime by
+ * components/xteink_x4/src/screen_json.cpp — a deliberate SUBSET of that
+ * schema's component types, plus two ESPClaw-only extensions ("image", and
+ * an "icon" field on list items) — see that file's doc comment for why. */
+TOOL_ENTRY("display_screen",
+    "Compose and show a new screen on the e-paper display (800x480 "
+    "landscape), replacing whatever is currently shown. `children` is an "
+    "array of component objects (FreeInk's screen schema — only these "
+    "types are supported): "
+    "{\"type\":\"header\",title,subtitle,rightLabel} | "
+    "{\"type\":\"list\",selectedIndex,action,items:[{label,subtitle,value,"
+    "actionValue,enabled,icon}]} (icon is an ESPClaw extension: one of " EINK_ICON_NAMES ") | "
+    "{\"type\":\"footer\",buttons:[{label,action,value,enabled}]} | "
+    "{\"type\":\"button\",label,action,value} | "
+    "{\"type\":\"spacer\",height} | "
+    "{\"type\":\"textArea\",text} | "
+    "{\"type\":\"popup\",message} | "
+    "{\"type\":\"image\",path,x,y,w,h} (ESPClaw extension, not in the "
+    "upstream schema: shows a raw-BW1 image file from /data, not "
+    "JPEG/PNG). UP/DOWN move focus and CONFIRM selects/presses entirely "
+    "on-device (no tool call, no round trip) — only a selection/press is "
+    "sent back to you, as an inbound \"[eink] screen '<id>': "
+    "action=<name> value=<n>\" message using whichever `action` string "
+    "you set. Keep the whole call well under ~1000 bytes total (short "
+    "labels, a handful of list items) — it's rejected if too large.",
     "{\"type\":\"object\",\"properties\":{"
-      "\"header\":{\"type\":\"string\",\"description\":\"Optional title bar text\"},"
-      "\"elements\":{\"type\":\"string\"},"
-      "\"full_refresh\":{\"type\":\"integer\",\"description\":\"1=slower full refresh that clears ghosting, 0=fast (default)\"}},"
-    "\"required\":[\"elements\"]}",
-    tool_eink_draw_screen)
+      "\"screen\":{\"type\":\"string\",\"description\":\"Optional id, echoed back in the fired-action message\"},"
+      "\"children\":{\"type\":\"array\"},"
+      "\"full_refresh\":{\"type\":\"integer\",\"description\":\"1=slower full refresh that clears ghosting (default), 0=fast\"}},"
+    "\"required\":[\"children\"]}",
+    tool_eink_display_screen)
 
-TOOL_ENTRY("eink_show_image",
-    "Show a picture already saved to the SD card as a raw-BW1 image file "
-    "(not JPEG/PNG) on the e-paper display.",
+TOOL_ENTRY("update_screen",
+    "Redraw the CURRENTLY displayed screen's content in place (e.g. "
+    "refreshed list items) without it counting as navigation. Same "
+    "`children` schema as display_screen. Fails if no screen is currently "
+    "displayed (call display_screen first).",
     "{\"type\":\"object\",\"properties\":{"
-      "\"path\":{\"type\":\"string\",\"description\":\"Relative to /data\"},"
-      "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},"
-      "\"full_refresh\":{\"type\":\"integer\",\"description\":\"1=slower full refresh that clears ghosting, 0=fast (default)\"}},"
-    "\"required\":[\"path\"]}",
-    tool_eink_show_image)
+      "\"children\":{\"type\":\"array\"},"
+      "\"full_refresh\":{\"type\":\"integer\",\"description\":\"1=slower full refresh, 0=fast (default)\"}},"
+    "\"required\":[\"children\"]}",
+    tool_eink_update_screen)
+
+TOOL_ENTRY("close_screen",
+    "Return the e-paper display to the normal chat view, closing whatever "
+    "screen display_screen last showed.",
+    "{\"type\":\"object\",\"properties\":{}}",
+    tool_eink_close_screen)
 #endif

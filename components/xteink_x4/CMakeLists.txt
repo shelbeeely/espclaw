@@ -86,6 +86,7 @@ file(GLOB_RECURSE SDFAT_SRCS           "${SDFAT_DIR}/src/*.cpp")
 idf_component_register(
     SRCS
         "src/eink_bridge.cpp"
+        "src/screen_json.cpp"
         "src/sd_bridge.cpp"
         ${FREEINK_DISPLAY_SRCS}
         ${FREEINK_INPUT_SRCS}
@@ -106,6 +107,16 @@ idf_component_register(
         "${FREEINK_LIBS_DIR}/ui/FreeInkUI/include"
         "${FREEINK_LIBS_DIR}/assets/Icons/include"
         "${SDFAT_DIR}/src"
+        # src/screen_json.cpp (the eink JSON-screen interpreter) needs
+        # main/util/json_util.h's field-extraction helpers to parse nested
+        # component objects. A raw include path here, not a `main` entry in
+        # REQUIRES: `main` already REQUIRES this component (see
+        # ESPCLAW_EXTRA_REQUIRES in ../../main/CMakeLists.txt), and ESP-IDF
+        # rejects a circular REQUIRES between two components. json_util.c's
+        # object file still ends up in the same final link (it's part of
+        # libmain.a, always linked), so only the header needs reaching for —
+        # same pattern this file already uses to reach third_party/ above.
+        "${CMAKE_CURRENT_LIST_DIR}/../../main/util"
     REQUIRES arduino-esp32
 )
 

@@ -31,8 +31,9 @@ Xteink X4 是一台基于 ESP32-C3 的电子纸阅读器硬件。ESPClaw 通过
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk)（一个硬件无关的电子纸固件
 SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC 和 **SD 卡**，并
 新增了一个 `eink` 通道：agent 的回复会渲染到屏幕上，CONFIRM 键触发一次状态查
-询，BACK 键让屏幕休眠。agent 还可以用 `eink_draw_screen`/`eink_show_image`
-工具自己设计屏幕内容或显示 SD 卡上的图片（见下文"屏幕绘制能力"）。
+询，BACK 键让屏幕休眠。agent 还可以用 `display_screen`/`update_screen`/
+`close_screen` 三个工具自己设计整屏内容（列表、按钮、图标、SD 卡图片等），
+见下文"屏幕绘制能力"。
 
 **架构说明**：FreeInk SDK 是基于 Arduino-ESP32 核心的 C++ 库，而 ESPClaw 主体
 是纯 C 的原生 ESP-IDF 项目。集成方式是：
@@ -81,57 +82,88 @@ SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC �
   `/espclaw/session.jsonl`，每次消息后整体重写（历史条数本来就有限，
   `MAX_HISTORY_TURNS`），重启时自动回放。
 
-**屏幕绘制能力**：
+**屏幕绘制能力**（`display_screen`/`update_screen`/`close_screen`，2025 年
+第二版设计，取代了早期一次性的 `eink_draw_screen`/`eink_show_image` 迷你
+DSL）：
 
-- `components/xteink_x4/` 现在还打包了 FreeInk 的 `FreeInkUI`（沉浸式/立即
-  模式 UI 组件库，零外部依赖）——直接从 `third_party/freeink-sdk` 里 glob
-  编译，不需要额外子模块。`FreeInkApp`（屏幕运行时：切屏、重绘、`invalidate()`
-  刷新提示）就定义在 `FreeInkUI` 内部的 `FreeInkApp.h` 里，不是单独的库。
-- 新增 `components/xteink_x4/include/hal_screen.h`：agent 通过
-  `hal_screen_begin/add_text/add_rect/add_line/add_image/commit` 这几个纯 C
-  函数一点点搭一屏内容，由**一个** C++ `ScreenFn`（`FreeInkApp` 的屏幕渲染
-  函数是普通函数指针，不能带闭包）读取这份数据每帧重绘——`main/` 那边完全
-  不知道背后是 C++。
-- 对应的 agent 工具：`eink_draw_screen`（一次调用描述一整屏：可选标题 +
-  `elements` 字段——**不是 JSON**，是一行一条指令的迷你 DSL，
-  `TEXT x,y,w,h,bold,text` / `RECT x,y,w,h,filled` / `LINE x0,y0,x1,y1` /
-  `IMAGE x,y,path` / `ICON x,y,size,name`——因为 `json_util.c` 没有 JSON 数组
-  解析能力，而 `agent_loop.c` 每轮最多 5 次工具调用，一个原语一个工具根本画
-  不完一屏）和 `eink_show_image`（在 SD 卡上放一张自制的原始 BW1 格式图片，
-  直接显示，不支持 JPEG/PNG 解码）。坐标系是面板原生 800x480 横屏
-  （`FreeInkUI` 的 `DisplayTarget` 默认会把宽>高的面板自动转成竖屏坐标系，
-  这里显式传了 `Orientation::LandscapeCounterClockwise` 关掉这个自动旋转，
-  否则画的东西在实机上会转向 90°）。
-- **内置图标**（`ICON x,y,size,name`）：`components/xteink_x4/` 还打包了
-  FreeInk 的 `Icons` 库（`libs/assets/Icons/include/Icon.h`，只是一个头文件
-  里的 `freeink::Icon` 结构体定义，零 C++ 依赖）。真正的图标位图数据不是在
-  ESPClaw 构建时生成的——`gen_icons.py` 需要 `rsvg-convert` + Pillow 把
-  [Lucide](https://github.com/lucide-icons/lucide)（ISC 协议）的 SVG 栅格化成
-  1bpp 位图，这类工具链不该出现在固件构建里。所以这一步离线做了一次：用真
-  实的 Lucide SVG 跑了一遍 `gen_icons.py`，把生成结果提交为
-  `components/xteink_x4/src/icons_gen.h`（28 个图标 × 16px/24px 两种尺寸，
-  共 56 个 `freeink::Icon` 常量），ESPClaw 自己的构建只是把这份已经生成好的
-  静态数据编译进 flash，不需要 Python/SVG 工具链。`eink_bridge.cpp` 里一张
-  `kIconTable[]` 静态表按 (name, size) 查找，渲染时通过 `FreeInkUIIcon.h` 的
-  `bitmapFromIcon()` 转成 `DrawTarget::bitmap()` 认得的 `Mask1` 格式（这是
-  `Icon` 自己的位极性约定：置位=透明/不画，清零=画黑，和上面 `IMAGE` 用的
-  `BW1`——置位=墨色——刚好相反，两边分别在各自的 `BitmapFormat` 分支里正确
-  处理，不会混淆）。完整图标名单见
-  `components/xteink_x4/include/hal_screen.h` 的 `EINK_ICON_NAMES`（也会原样
-  出现在 `eink_draw_screen` 的工具说明里，agent 不用查文档）：电池/充电、
-  WiFi/WiFi 断开、铃铛/静音、勾选、关闭、四个方向的箭头、设置、书本（含展
-  开）、时钟、消息、邮件、太阳/月亮、SD 卡、图片、提醒/成功/警告/信息、温
-  度计、信号，共 28 个。
-- CONFIRM/BACK 这两个全局快捷键**没有**走 `FreeInkApp::on()` 的动作分发：
-  agent 用原始绘图指令画出来的屏幕不会注册任何可交互元素，
-  `InteractionBuffer::routeAgainst()` 因此永远找不到目标可以分发——所以这
-  两个键改成直接读 `InputSnapshot.confirm`/`.back`，`FreeInkApp` 仍然负责
-  屏幕切换/重绘，`on()` 也留着，方便以后哪个屏幕加了真正可交互的组件。
-- 图片格式是 ESPClaw 自定义的极简原始格式（非 JPEG/PNG，这块开发环境不引入
-  图像解码器）：`u16 width, u16 height`（小端）后面跟按行、MSB 优先、置位
-  =墨色（黑）打包的 1bpp 数据——注意这和 `FreeInkDisplay` 自己原始帧缓冲区
-  "置位=白"的约定是**相反**的极性，只影响准备图片素材的人，ESPClaw 自己两
-  边都没搞反。
+- `components/xteink_x4/` 打包了 FreeInk 的 `FreeInkUI`（沉浸式/立即模式
+  UI 组件库，零外部依赖，直接从 `third_party/freeink-sdk` glob 编译）和
+  `FreeInkApp`（屏幕运行时，定义在 `FreeInkUI` 内部的 `FreeInkApp.h` 里，
+  不是单独的库）。
+- **核心设计**：`children` 参数用的是 FreeInk 自己的"生成式屏幕"（Generated
+  Screens）JSON схема——也就是 `freeink-sdk` 自带的离线代码生成器
+  `libs/ui/FreeInkUI/tools/gen_screen.py`
+  （[docs/freeink-ui.md#generated-screens](https://github.com/Free-Ink/freeink-sdk/blob/main/docs/freeink-ui.md#generated-screens)）
+  编译进固定 C++ 屏幕函数所用的**同一套** schema。ESPClaw **没有**用这个
+  生成器本身——它是设计时/离线用的 Python 工具，编译出的是一屏写死不变的
+  界面，"firmware carries no JSON parser or GUI-builder runtime" 是它文档
+  里的原话。ESPClaw 反而写了一个新组件
+  `components/xteink_x4/src/screen_json.cpp`，在**运行时**解释同一套
+  schema，直接调用 `FreeInkUI` 真正的 `Screen<N>` 组件方法
+  （`header()`/`list()`/`footer()`/`button()`/`textArea()`/`popup()`/
+  `spacer()`），而不是离线生成代码——这样 agent 才能每轮对话都设计一屏新
+  内容，而不是从人工预编译好的几屏里挑一个。v1 只支持这套 schema 里 8 种
+  组件类型（`header`/`list`/`footer`/`button`/`spacer`/`textArea`/
+  `popup`，加一个 ESPClaw 自己扩展的 `image`——上游 schema 没有独立的整图
+  组件，只有 `bookCard` 的封面图那种阅读器专用场景），具体解析逻辑和取舍
+  理由见 `screen_json.cpp` 顶部注释。
+- **交互完全在设备本地完成，几乎不占用工具调用配额**：读了
+  `FreeInkUICore.h` 的 `InteractionBuffer::routeAgainst()` 源码确认，
+  UP/DOWN（对应 `focusNext`/`focusPrev`）只是本地移动焦点、**不产生任何
+  `ActionEvent`**，焦点索引本身存在 `FreeInkApp` 自己长期持有的
+  `InteractionBuffer` 里、跨帧保留；只有按下 CONFIRM 确认当前聚焦的列表项
+  /footer 按钮/普通按钮时，`FreeInkApp::render()` 才会**直接返回**那个
+  `ActionEvent`（`action` + `value`）——不需要像早期设计设想的那样注册
+  `FreeInkApp::on()` handler。`hal_screen_tick()`
+  （`eink_bridge.cpp`）每帧检查这个返回值，命中就把 JSON 里那个 `action`
+  字符串（不是裸数字，`screen_json.cpp` 自己维护一张运行时的名字表）通过
+  `channel_eink.c` 新增的 `eink_on_screen_action()` 当作一条 inbound
+  message 发给 agent：`"[eink] screen '<id>': action=<name> value=<n>"`。
+  v1 的组件都没注册 `InputBack`，所以 BACK 键在 JSON 屏幕上是
+  `hal_screen_tick()` 直接读 `InputSnapshot.back` 处理的（关闭当前屏幕，
+  回到普通消息视图），和主视图上 CONFIRM 问状态/BACK 休眠这两个全局快捷键
+  是同一套读取方式。
+- **图标**（列表项可选的 `"icon"` 字段，schema 本身没有这个字段，是
+  ESPClaw 自己加的）沿用早先那次图标工作的成果：`components/xteink_x4/`
+  打包 FreeInk 的 `Icons` 库（`libs/assets/Icons/include/Icon.h`，头文件
+  里的 `freeink::Icon` 结构体定义），真正的位图数据由
+  `components/xteink_x4/src/icons_gen.h` 提供（离线用 `gen_icons.py` 从真
+  实 Lucide SVG 生成，28 个图标 × 16px/24px，56 个常量，ESPClaw 自己的构
+  建从不跑 Python），查找表 `kIconTable[]`/`find_icon()` 现在挪进了
+  `screen_json.cpp`（原来在 `eink_bridge.cpp`，只有这一处用了才搬过去）。
+  完整名单见 `hal_screen.h` 的 `EINK_ICON_NAMES`，也原样出现在
+  `display_screen` 的工具说明里。
+- **`image` 组件的路径安全**：`path` 字段解析时会做和
+  `main/tool/tool_sd.c` 的 `sd_tool_resolve_path()` 完全一样的两条检查
+  （拒绝 `..`、拒绝反斜杠）再拼上 `/data/` 前缀——这段逻辑是在
+  `screen_json.cpp` 里**单独重写**的一份，不是共享调用：`xteink_x4` 组件
+  没法反向 `REQUIRES main`（`main` 已经 `REQUIRES xteink_x4`，ESP-IDF 不
+  允许两个组件互相 `REQUIRES`），所以拿不到 `tool_sd.c` 那份实现，两边各
+  自维护、改一处记得改另一处。图片格式还是 ESPClaw 自定义的极简原始格式
+  （非 JPEG/PNG）：`u16 width, u16 height`（小端）后面跟按行、MSB 优先、
+  置位=墨色（黑）打包的 1bpp 数据——和 `FreeInkDisplay` 自己原始帧缓冲区
+  "置位=白"的约定相反的极性，只影响准备图片素材的人。
+- **跨组件访问 `main/util/json_util.c` 的 JSON 解析辅助函数**：同样受
+  "不能反向 `REQUIRES main`" 的限制，但这次不是安全敏感代码，也没必要复制
+  一份——`xteink_x4/CMakeLists.txt` 直接给 `screen_json.cpp` 加了一条指向
+  `main/util` 的原始 `PRIV_INCLUDE_DIRS`（`json_util.c` 编译进
+  `libmain.a`，最终链接阶段两个组件的目标文件本来就会链在一起，只是编译期
+  需要看到头文件）。新增了一个 `json_array_element()`（在已有的
+  `json_get_str`/`json_get_int`/`json_get_object`/`json_copy_object` 之
+  上，取 JSON 数组第 N 个元素的子串）——`screen_json.cpp` 解析 `children`/
+  `items`/`buttons` 这些数组字段全靠它，`json_util.h` 也顺手补了
+  `extern "C"` 包裹（原来只被纯 C 文件包含过，没这个包裹会导致 C++ 那边按
+  错误的（mangled）符号名去链接）。
+- **工具调用 JSON 载荷上限从 256 字节提到了 `MAX_MESSAGE_LEN`**
+  （`main/agent/agent_loop.c`，C3 上是 1024 字节）：这是个全局、不限于
+  eink 的修复——原来 `agent_loop.c` 给每次工具调用的 `input` 分配的是写死
+  的 `malloc(256)`，早前那版 `eink_draw_screen` 的 `elements` 字段虽然自
+  己开了 2048 字节的缓冲区，实际到手前就已经被这个 256 字节上限悄悄截断
+  了。改成 `MAX_MESSAGE_LEN` 是因为 `tool_input` 反正也会原样存进
+  `conversation_msg_t.content`（同样是 `MAX_MESSAGE_LEN`），改大不会有下
+  游截断，`display_screen` 的 JSON 载荷也终于有实际可用的空间（一屏标题+
+  几行列表+两个 footer 按钮，紧凑地写勉强能塞进 1000 字节左右，工具说明里
+  也这么提醒 agent）。
 
 **⚠️ 未经实机验证**：引脚定义（SCLK8/MOSI10/CS21/DC4/RST5/BUSY6、SD
 MISO7/CS12、ADC 按键、电池 ADC0、16MB DIO Flash）直接取自 FreeInk SDK 的

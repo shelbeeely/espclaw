@@ -173,11 +173,12 @@ typedef enum {
  * components/xteink_x4/include/hal_screen.h, tool/tool_eink_draw.c)
  * ----------------------------------------------------------------------- */
 #ifdef CONFIG_ESPCLAW_CHANNEL_EINK
-  /* Raw-BW1 image cap: header(4) + ceil(w/8)*h packed bytes. 16000 covers
-   * e.g. a full-width 800x160 strip or a 320x400 portrait image at 1bpp;
-   * the right ceiling needs real free-heap measurement on hardware (no
-   * PSRAM on the X4) — see PLAN.md's verification notes for this feature. */
-  #define EINK_IMAGE_MAX_BYTES         16000
+  /* EINK_IMAGE_MAX_BYTES lives in components/xteink_x4/include/hal_screen.h
+   * instead of here — it's only ever used inside that component
+   * (screen_json.cpp), and components can't reach back into main/'s own
+   * config.h (main REQUIRES xteink_x4, not the other way — a reverse
+   * REQUIRES would be circular), so main/config.h isn't the right home for
+   * an xteink_x4-only constant regardless. */
   /* FreeInkUI's layoutText() has real stack locals (a line buffer + a
    * ranges array) on top of normal Screen/Frame/DrawTarget call-frame
    * overhead; give the render task its own headroom rather than growing

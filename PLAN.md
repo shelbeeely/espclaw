@@ -402,6 +402,118 @@ Python，只是把这份已经生成好的静态数据编译进 flash。
 - `main/tool/builtin_tools.def`：`eink_draw_screen` 的工具描述里加上
   `ICON` 语法说明，图标名单直接用 `EINK_ICON_NAMES` 宏展开，不重复维护。
 
+### 12.7 工具收敛为 display_screen/update_screen/close_screen，改用 FreeInk 官方 schema (已完成，⚠️ 未经实机验证)
+
+用户明确要求：不要把 eink 工具面朝组件粒度继续拆下去（"我不会让模型手动调
+二十个组件级工具"），而是收敛成三个——`display_screen`/`update_screen`/
+`close_screen`——并且 `display_screen` 直接吃 FreeInk 官方"Generated
+Screens"的 JSON schema（`gen_screen.py` 编译进固定 C++ 那一套）。12.5/12.6
+的 mini-DSL（`TEXT`/`RECT`/`LINE`/`IMAGE`/`ICON`）和对应的
+`eink_draw_screen`/`eink_show_image` 工具被这一节**取代**，不是并存——工具
+数反而从 2 个减到... 净增 1 个（2→3），但换来的是真正的交互式列表/按钮
+（12.5/12.6 的原始绘图指令做不到）。12.5/12.6 保留在上面作为设计演变的历
+史记录。
+
+**关键发现（读了 `gen_screen.py` 全文和 `FreeInkApp.h`/`FreeInkUICore.h`
+的真实源码后确认）**：
+1. `gen_screen.py` 本身就是这套 schema 的权威规格——它的 `emit_*` 系列函
+   数逐字段说明了 JSON 怎么映射到 `Screen<N>` 的 builder 方法调用
+   （`header()`/`list()`/`footer()`/`button()`/`textArea()`/`popup()`/
+   `spacer()` 等）。ESPClaw 要做的不是发明新 schema，而是给这套 schema 写
+   一个**运行时解释器**（新文件
+   `components/xteink_x4/src/screen_json.cpp`），直接调 `Screen` 的 builder
+   而不是像 `gen_screen.py` 那样离线生成 C++ 源码——这样 agent 才能每轮对
+   话设计一屏新内容，不是从预编译好的几屏里选。
+2. `FreeInkApp::render(input)`（`FreeInkApp.h:762`）**直接返回**命中的
+   `ActionEvent`，不需要 `on()` handler 注册。`InteractionBuffer::
+   routeAgainst()`（`FreeInkUICore.h:1243`）确认 UP/DOWN
+   （`focusNext`/`focusPrev`）只是本地移动焦点、不产生 `ActionEvent`，焦
+   点索引本身存在 `FreeInkApp` 自己持有的 `InteractionBuffer` 里跨帧保
+   留——意味着**列表导航完全免费，不占用一次工具调用/一次网络往返**，只
+   有 CONFIRM 命中一个 focused 交互元素才会真正产生一次要转发给 agent 的
+   事件。这直接推翻了更早一版"给 X4 加个固定 C 端菜单系统"的设想（那版考
+   虑过自建 screen stack + hal_menu_push/pop）——现在 agent 自己用
+   `display_screen` 就能设计出任何菜单/列表，不需要额外的固定 C 端菜单代
+   码。
+3. `main/agent/agent_loop.c`（`agent_task()`）给每次工具调用的 `input`
+   分配的是写死的 `malloc(256)`（同时传给 `try_dispatch_tool()` 的第三个
+   长度参数也是字面量 256）——这是个**全局**的、不限于 eink 的既有限制：
+   12.5 版 `eink_draw_screen` 的 `elements` 字段虽然自己开了 2048 字节缓
+   冲区，实际送到 `tool_eink_draw_screen()` 手上前早就被这 256 字节截断
+   了。改成 `MAX_MESSAGE_LEN`（`config.h`，C3 上 1024）——`tool_input` 反
+   正会原样存进 `session_append_tool_use()` → `conversation_msg_t.content`
+   （也是 `MAX_MESSAGE_LEN`），改大不会引入下游截断。这一步是
+   `display_screen` 的 JSON 载荷有实际可用空间的前提条件。
+
+**改动范围**：
+- `main/agent/agent_loop.c`：`tool_input` 的 `malloc(256)` 和调用点的字
+  面量 256 都改成 `MAX_MESSAGE_LEN`。
+- `main/util/json_util.{c,h}`：新增 `json_array_element()`（在已有的
+  `json_get_object`/`json_copy_object` 之上，取 JSON 数组第 N 个元素的
+  子串——`json_get_str`/`json_get_int` 只会找"某个 key 在整个字符串里第
+  一次出现的位置"，没有数组能力，这是唯一缺的一块，不用引入 cJSON）；
+  `json_util.h` 补了 `#ifdef __cplusplus extern "C" {}` 包裹（原来只被纯
+  C 文件 include 过，没这层包裹会导致 `screen_json.cpp` 按 C++ 修饰名去
+  链接，链接失败）。
+- `components/xteink_x4/src/screen_json.h`/`.cpp`（新增）：解释器本体。
+  v1 只支持 schema 里 8 种组件：`header`/`list`/`footer`/`button`/
+  `spacer`/`textArea`/`popup`，加一个 ESPClaw 自己扩展的 `image`
+  （schema 本身没有独立整图组件；`bookCard` 的封面图是阅读器专用场景，不
+  通用）；列表项还支持一个 ESPClaw 扩展字段 `icon`（复用 12.6 的
+  `icons_gen.h`/`kIconTable`，从 `eink_bridge.cpp` 搬到这里，因为现在只
+  有这里用）。解析成一份紧凑的中间结构（`ScreenState`：定长的
+  `ComponentStore`/`ListItemStore`/`FooterButtonStore` 数组 + 一张运行时
+  维护的 action 名字表，字符串名 ↔ `ActionId` 数字的映射自己 intern，不
+  依赖 `gen_screen.py` 那份离线映射），staging/active 双缓冲、整体
+  struct 赋值提交，和 12.5 版 `screen_spec_t` 的纪律完全一样。渲染函数
+  （`FreeInkApp` 的 `ScreenFn`）每帧只是把 `ComponentStore` 数组重新喂给
+  真正的 `Screen<N>` builder，不重新解析 JSON。`image` 组件的 `path` 单
+  独实现了一遍 `main/tool/tool_sd.c` 的 `sd_tool_resolve_path()`
+  同款两条检查（拒绝 `..`、反斜杠）+ `/data/` 前缀拼接——没法共享调用，见
+  下面的跨组件访问说明。
+- `components/xteink_x4/src/eink_app_types.h`（新增）：`eink_bridge.cpp`
+  和 `screen_json.cpp` 共用的唯一一处 `FreeInkApp<MaxInteractions,
+  MaxHandlers>` 具体化（`kMaxInteractions` 从 8 提到 16，给一个 5 行列表
+  + 2 个 footer 按钮 + 富余留够空间；`InteractionBuffer::overflowed()`
+  超限时优雅降级，不会写坏内存）。
+- `components/xteink_x4/include/hal_screen.h`：`hal_screen_begin/
+  add_text/add_rect/add_line/add_image/add_icon/commit` 整体替换成三个
+  函数，和三个工具一一对应：`hal_screen_display(screen_id, children_json,
+  full_refresh)` / `hal_screen_update(children_json, full_refresh)` /
+  `hal_screen_close()`。`EINK_IMAGE_MAX_BYTES` 从 `main/config.h` 搬到这
+  里（只有 `screen_json.cpp` 用，且 `xteink_x4` 反正够不到
+  `main/config.h`）。
+- `components/xteink_x4/src/eink_bridge.cpp`：删掉整套 `ELEM_*`/
+  `screen_spec_t`/`draw_elements`/`agent_screen_fn`/`find_icon`/
+  `kIconTable`（12.5/12.6 的旧实现）；`hal_screen_tick()` 改成检查
+  `screen_json_active()`——非 JSON 屏幕时保留原来 CONFIRM 问状态/BACK 休
+  眠这两个全局快捷键，JSON 屏幕激活时改成检查 `render()` 的返回值，命中
+  就把 action 名字（不是数字）转发给 agent，BACK 直接关闭当前屏幕。
+- `main/channel/channel_eink.c`：新增 `eink_on_screen_action(screen_id,
+  action_name, value)`，和已有的 `eink_on_confirm()` 一样通过
+  `message_bus_post_inbound()` 转发一条 inbound message。
+- `main/tool/tool_eink_draw.c`：整体重写为 `tool_eink_display_screen`/
+  `tool_eink_update_screen`/`tool_eink_close_screen` 三个 handler——只负
+  责把 `children` 数组从 tool 的 `input_json` 里原样抠出来（`json_get_
+  object`+`json_copy_object`，和抠 `elements` 字段的老套路一样），不自己
+  理解 schema，转手交给 `hal_screen_display`/`hal_screen_update`。
+- `main/tool/builtin_tools.def`：`eink_draw_screen`/`eink_show_image` 两
+  条换成 `display_screen`/`update_screen`/`close_screen` 三条，工具描述
+  里把 v1 支持的组件类型和字段整个列出来（agent 不用去翻
+  `gen_screen.py`），并提醒 payload 要控制在 ~1000 字节以内。
+
+**跨组件访问的两处限制（都因为 `main` 已经 `REQUIRES xteink_x4`，ESP-IDF
+不允许反向 `REQUIRES` 造成循环依赖）**：
+- `screen_json.cpp` 需要 `main/util/json_util.h` 的字段抽取函数：给
+  `xteink_x4/CMakeLists.txt` 加了一条指向 `main/util` 的原始
+  `PRIV_INCLUDE_DIRS`（不是 `REQUIRES`）——`json_util.c` 编译进
+  `libmain.a`，最终链接阶段两个组件的目标文件本来就会链在一起，只是编译
+  期需要看到头文件，不需要正式的组件依赖声明。
+- `screen_json.cpp` 的 `image` 组件需要和 `tool_sd.c` 一样的路径安全检
+  查：这段是安全敏感代码，没有走"加个 include 路径"的捷径，而是在
+  `screen_json.cpp` 里单独重写了一份等价实现（同样两条检查 + `/data/`
+  前缀），并在注释里标注"改一处记得改另一处"。
+
 ---
 
 ## Step 11: 驱动插件系统 (计划中)
