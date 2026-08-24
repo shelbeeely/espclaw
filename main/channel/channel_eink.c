@@ -15,7 +15,7 @@
  * in case it's a pairing-flow selection rather than something for the
  * agent), and BACK closes that screen back to this plain view.
  *
- * Backed by the FreeInk SDK via components/xteink_x4/hal_eink.h and
+ * Backed by the FreeInk SDK via board_components/xteink_x4/hal_eink.h and
  * hal_screen.h — see those headers for hardware details and the "not yet
  * flash-tested" caveat.
  */
@@ -38,7 +38,7 @@ static const char *TAG = "eink";
 static message_bus_t *s_bus = NULL;
 static bool s_display_ok = false;
 
-/* Called from hal_screen_tick() (components/xteink_x4/src/eink_bridge.cpp)
+/* Called from hal_screen_tick() (board_components/xteink_x4/src/eink_bridge.cpp)
  * on the CONFIRM global hotkey — kept in this plain-C file since it touches
  * message_bus_post_inbound()/s_bus. */
 void eink_on_confirm(void)

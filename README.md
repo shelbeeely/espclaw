@@ -186,7 +186,7 @@ buttons, text, a built-in icon, an SD-card picture — in one call, using the
 (`freeink-sdk`'s `gen_screen.py`, see
 [docs/freeink-ui.md#generated-screens](https://github.com/Free-Ink/freeink-sdk/blob/main/docs/freeink-ui.md#generated-screens))
 compiles into a fixed screen — except this board interprets it at *runtime*
-(`components/xteink_x4/src/screen_json.cpp`), so the agent composes a new
+(`board_components/xteink_x4/src/screen_json.cpp`), so the agent composes a new
 screen every turn instead of picking among ones someone pre-compiled. List
 navigation (UP/DOWN) and selection focus are handled entirely on-device by
 FreeInk's own UI stack — only a CONFIRM/footer-button selection round-trips

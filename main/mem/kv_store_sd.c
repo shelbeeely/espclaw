@@ -2,7 +2,7 @@
  * ESPClaw - mem/kv_store_sd.c
  * SD-card-backed kv_store implementation (xteink_x4 only).
  * One file per key under /espclaw/mem/<key>.kv on the SD card (see
- * components/xteink_x4/include/hal_sd.h). Real deletion and a much higher
+ * board_components/xteink_x4/include/hal_sd.h). Real deletion and a much higher
  * value ceiling than NVS's 512-byte cap (see SD_KV_MAX_VALUE_LEN,
  * config.h) — the actual point of moving memory storage here.
  */

@@ -233,7 +233,7 @@ idf.py menuconfig
 
 ---
 
-## Step 12: Xteink X4 移植 (已完成，⚠️ 未经实机验证)
+## Step 12: Xteink X4 移植 (已完成，编译验证通过，⚠️ 未经实机验证)
 
 ### 12.1 目标
 
@@ -589,6 +589,95 @@ eink 通道一直存在的空白：屏幕只能显示回复，按钮只能翻 ag
 - BLE 和 WiFi 共用 C3 唯一的 2.4GHz radio（时分复用共存），扫描/配对期间
   会挤占本该给 WiFi 的时间片——这是芯片本身的限制，代码注释里点明了，不
   去（也没法）"修掉"。
+
+### 12.9 装上真正的 ESP-IDF 工具链，第一次真编译（已完成）
+
+这个环境此前从未装过 ESP-IDF——12.1-12.8 的每一行代码都是"读真实源码后
+推理写出来的"，从未被编译器验证过。这一节装上 `release/v5.5`（intersect
+`main/idf_component.yml` 的 `>=5.5.0,<5.6.0` 和
+`board_components/xteink_x4/idf_component.yml` 的 `>=5.3,<6.2`），第一次
+跑 `./build.sh xteink_x4 build`，挖出了五个真实的、此前假设错误的构建期
+bug——按发现顺序：
+
+1. **`main/CMakeLists.txt` 的 `REQUIRES` 判断在错误的阶段读了错误的变
+   量。** ESP-IDF 用一个独立的、沙盒化的 `cmake -P
+   tools/cmake/scripts/component_get_requirements.cmake` 子进程计算每个
+   组件的 `REQUIRES`/`PRIV_REQUIRES`——这个子进程在 sdkconfig 加载**之
+   前**跑，且不继承父进程的 `-D` 缓存变量（`CONFIG_ESPCLAW_CHANNEL_EINK`
+   和 `-D ESPCLAW_BOARD=xteink_x4` 两者都读不到，都是空字符串）。用
+   `message(STATUS ...)` 调试打印配合真实 `idf.py reconfigure` confirm：
+   OS 环境变量（`execute_process()` 默认继承父 shell 环境）能穿透这个沙
+   盒。修法：`main/CMakeLists.txt` 和
+   `board_components/xteink_x4/CMakeLists.txt`（它自己的
+   `if(NOT CONFIG_ESPCLAW_CHANNEL_EINK) return()` 早退守卫也是同一个
+   坑——早退导致它在早期扩展阶段"从未注册"，下游报
+   `component not registered` 而不是缺头文件）都改用
+   `if("$ENV{ESPCLAW_BOARD}" STREQUAL "xteink_x4")`；`build.sh` 加一行
+   真正的 `export ESPCLAW_BOARD=xteink_x4`（此前只有 `-D`，从未真正
+   `export` 过）。
+2. **`espressif/esp-modbus` 编译失败：`CONFIG_LWIP_IPV6_NUM_ADDRESSES`
+   未声明、`mdns_query_aaaa` 隐式声明。** 根因：`arduino-esp32` 的
+   `idf_component.yml` 无条件 `REQUIRES espressif/esp-modbus`（没有
+   `rules` 可以跳过），而 esp-modbus 的 `mb_ports/tcp/*.c`
+   在其 CMakeLists.txt 里无条件编译（不看
+   `CONFIG_FMB_COMM_MODE_TCP_EN`），调用的 `mdns_query_aaaa()` 在
+   `mdns.h` 里是 `#if CONFIG_LWIP_IPV6` 包起来的——而 ESPClaw 每块板子
+   （包括 xteink_x4）的 sdkconfig.defaults 都写死 `CONFIG_LWIP_IPV6=n`
+   省资源。ESPClaw 从不用 Modbus，但只要挂了 `arduino-esp32` 就甩不掉
+   这个传递依赖，只能在 `sdkconfig.defaults.xteink_x4` 里为这一块板子单
+   独打开 `CONFIG_LWIP_IPV6=y`。
+3. **`h2zero/esp-nimble-cpp` 编译失败：`syscfg/syscfg.h` 找不到。**
+   根因：`esp-nimble-cpp` 的 CMakeLists.txt `REQUIRES bt`（ESP-IDF 自带
+   的蓝牙组件），而 `components/bt/CMakeLists.txt` 整个函数体包在
+   `if(CONFIG_IDF_DOC_BUILD OR CONFIG_BT_ENABLED)` 里——`CONFIG_BT_ENABLED`
+   没开的话，`bt` 组件不发布任何 `INCLUDE_DIRS`（包括
+   `host/nimble` 下含 `syscfg.h` 的那些目录），跟哪个板子无关，纯粹是
+   蓝牙栈没打开。修法：`sdkconfig.defaults.xteink_x4` 加
+   `CONFIG_BT_ENABLED=y` + `CONFIG_BT_NIMBLE_ENABLED=y`（选 NimBLE-only
+   host，C3 只有 BLE，不需要 Bluedroid 的双模）。
+4. **`FreeInkUIIcon.h`（third_party 里 FreeInk 自己的头，改不了）和自己
+   的 `icons_gen.h` 都因为 `// ... \` 跨行注释触发 `-Werror=comment`。**
+   两处都是给 `gen_icons.py` 示例命令加的续行——GCC 把它当"多行注释"警
+   告，这个项目把 `-Wall` 提到 `-Werror`。给
+   `board_components/xteink_x4/CMakeLists.txt` 的
+   `target_compile_options` 加 `-Wno-error=comment`，只影响这一个组件。
+5. **`app partition is too small`：`espclaw.bin` 0x15a400 字节，塞进
+   0x100000 的默认 factory 分区。** 根因和上面几条不一样——不是别的组
+   件的问题，是 ESPClaw **自己**的配置：`sdkconfig.defaults.xteink_x4`
+   只写了 `CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16mb.csv"`，
+   没写 `CONFIG_PARTITION_TABLE_CUSTOM=y`——这个 Kconfig `choice` 默认选
+   `PARTITION_TABLE_SINGLE_APP`（1MB factory），单写
+   `_FILENAME` 是死代码，`partitions_16mb.csv`（16MB flash、两个 2MB
+   OTA 分区）从头到尾没被真正用过。加上 `CONFIG_PARTITION_TABLE_CUSTOM=y`
+   后确认生效：`espclaw.bin` 装进 2MB 的 `ota_0` 分区，剩 32% 空间。
+
+修完这五条，`./build.sh xteink_x4 build` 第一次真正跑通：`idf.py build`
+退出码 0，生成 `espclaw.bin`（1,418,240 字节）。
+
+**修 1 还带出第六个、影响面更大的 bug**：`board_components/xteink_x4`
+当时还叫 `components/xteink_x4`。用这套 `$ENV{ESPCLAW_BOARD}` 修法重新
+全量编译后，`xiao_c3`/`c3` 两块板子跟着炸了（`esp32-arduino requires
+CONFIG_FREERTOS_HZ=1000`——`arduino-esp32` 混进了跟 e-ink 毫无关系的板
+子）。根因：ESP-IDF 自己的 `tools/cmake/project.cmake`
+第 479 行 `__project_component_dir("${CMAKE_CURRENT_LIST_DIR}/components"
+...)`——项目根目录下叫 `components` 的目录，**不管 `EXTRA_COMPONENT_DIRS`
+写不写，每块板子都会被无条件扫描**。12.2 节写的"该组件目录只在
+`-D ESPCLAW_BOARD=xteink_x4` 时被顶层 CMakeLists.txt 发现"从一开始就是
+错的——IDF Component Manager 读 `idf_component.yml`（在任何
+CMakeLists.txt 代码跑之前，Kconfig/ENV 守卫完全拦不住）这一步，对每块板
+子都把 `board_components/xteink_x4/idf_component.yml`（当时还叫
+`components/`）声明的 `arduino-esp32`/`esp-nimble-cpp` 解析并写进项目根
+目录的 `dependencies.lock`，此后不管哪块板子构建都会去满足这份 lock。
+唯一让 `EXTRA_COMPONENT_DIRS` 真正生效为"仅有的发现路径"的办法，是把目
+录整个改名（`git mv components board_components`），避开 ESP-IDF 保留
+的默认目录名——改完之后 `xiao_c3`/`c3` 的构建日志会打印
+`Deleting 31 unused components`（含 `espressif__arduino-esp32`），证实
+lock 文件被正确裁剪，两块板子和 `xteink_x4` 一起重新编译通过。
+
+**结论**：`xteink_x4` 现在是**编译器验证过**的——`idf.py build` 真跑通、
+真产出 `.bin`；`xiao_c3`/`c3` 重新编译确认未受影响。仍然**没有在真实硬
+件上烧录/点亮过**，12.1-12.8 里每一条 "⚠️ 未经实机验证" 的性质没变，只
+是"未经实机验证"和"从未被编译器看过"从今天起是两件不同的事了。
 
 ---
 

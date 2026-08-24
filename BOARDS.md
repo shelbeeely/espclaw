@@ -43,7 +43,7 @@ SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC �
   [greiman/SdFat](https://github.com/greiman/SdFat)（MIT 协议），FreeInk 自己
   的仓库里不包含它，单独作为子模块引入。两个子模块首次构建前都需要
   `git submodule update --init --recursive`。
-- `components/xteink_x4/` — ESPClaw 自己编写的桥接组件：用 CMake 把 FreeInk 的
+- `board_components/xteink_x4/` — ESPClaw 自己编写的桥接组件：用 CMake 把 FreeInk 的
   `BoardConfig` / `FreeInkDisplay` / `InputManager` / `BatteryMonitor` /
   `XteinkDetect` / `SDCardManager` 库（加上 SdFat）包装成 ESP-IDF 组件（上游只
   提供 PlatformIO 的 `library.json`，没有 CMakeLists.txt），并通过 IDF
@@ -86,7 +86,7 @@ SDK）驱动其 SSD1677/UC8179 显示屏、ADC 电阻梯形按键、电池 ADC �
 第二版设计，取代了早期一次性的 `eink_draw_screen`/`eink_show_image` 迷你
 DSL）：
 
-- `components/xteink_x4/` 打包了 FreeInk 的 `FreeInkUI`（沉浸式/立即模式
+- `board_components/xteink_x4/` 打包了 FreeInk 的 `FreeInkUI`（沉浸式/立即模式
   UI 组件库，零外部依赖，直接从 `third_party/freeink-sdk` glob 编译）和
   `FreeInkApp`（屏幕运行时，定义在 `FreeInkUI` 内部的 `FreeInkApp.h` 里，
   不是单独的库）。
@@ -98,7 +98,7 @@ DSL）：
   生成器本身——它是设计时/离线用的 Python 工具，编译出的是一屏写死不变的
   界面，"firmware carries no JSON parser or GUI-builder runtime" 是它文档
   里的原话。ESPClaw 反而写了一个新组件
-  `components/xteink_x4/src/screen_json.cpp`，在**运行时**解释同一套
+  `board_components/xteink_x4/src/screen_json.cpp`，在**运行时**解释同一套
   schema，直接调用 `FreeInkUI` 真正的 `Screen<N>` 组件方法
   （`header()`/`list()`/`footer()`/`button()`/`textArea()`/`popup()`/
   `spacer()`），而不是离线生成代码——这样 agent 才能每轮对话都设计一屏新
@@ -124,10 +124,10 @@ DSL）：
   回到普通消息视图），和主视图上 CONFIRM 问状态/BACK 休眠这两个全局快捷键
   是同一套读取方式。
 - **图标**（列表项可选的 `"icon"` 字段，schema 本身没有这个字段，是
-  ESPClaw 自己加的）沿用早先那次图标工作的成果：`components/xteink_x4/`
+  ESPClaw 自己加的）沿用早先那次图标工作的成果：`board_components/xteink_x4/`
   打包 FreeInk 的 `Icons` 库（`libs/assets/Icons/include/Icon.h`，头文件
   里的 `freeink::Icon` 结构体定义），真正的位图数据由
-  `components/xteink_x4/src/icons_gen.h` 提供（离线用 `gen_icons.py` 从真
+  `board_components/xteink_x4/src/icons_gen.h` 提供（离线用 `gen_icons.py` 从真
   实 Lucide SVG 生成，28 个图标 × 16px/24px，56 个常量，ESPClaw 自己的构
   建从不跑 Python），查找表 `kIconTable[]`/`find_icon()` 现在挪进了
   `screen_json.cpp`（原来在 `eink_bridge.cpp`，只有这一处用了才搬过去）。
@@ -179,7 +179,7 @@ ESP-IDF 原生 `esp_http_client`，不受影响；`FreeInkBook`/`ContentProtecti
 `NearbyTransfer`/`ImageToneMapper` 机制上可行但要么需要一套 ESPClaw 没有的
 配套基础设施——单独的恢复固件镜像、对端设备——要么解决的不是真正的瓶颈）：
 
-- **`MemoryManager`**（`components/xteink_x4/include/hal_memory.h`）——库自
+- **`MemoryManager`**（`board_components/xteink_x4/include/hal_memory.h`）——库自
   己的头文件写明"不涉及任何具体板子"，纯粹是 ESP-IDF 堆分配器上的一层报告/
   回收封装。接进了 `get_diagnostics` 工具：原来只报 `esp_get_free_heap_size()`
   一个数字，现在还报最大连续空闲块（碎片化程度的信号——空闲字节数够但分配
@@ -188,7 +188,7 @@ ESP-IDF 原生 `esp_http_client`，不受影响；`FreeInkBook`/`ContentProtecti
   定长 arena/具名任务栈复用槽位这些更重的功能这次**没有**接，因为要收益就
   得把 WiFi/MQTT/TLS 这些现有任务的栈分配方式全部改一遍，改动和风险都远大
   于"多读三个堆统计数字"，目前也没有迹象表明真的遇到了碎片化问题。
-- **`BleKeyboardHost`**（`components/xteink_x4/include/hal_ble_keyboard.h`，
+- **`BleKeyboardHost`**（`board_components/xteink_x4/include/hal_ble_keyboard.h`，
   `main/channel/ble_pairing.{h,c}`）——C3 有真正的 BLE 5.0 radio（只是没有
   经典蓝牙），这个库是配对/连接外部 BLE HID 键盘的 NimBLE central。这填上
   了 eink 通道一直以来的一个真实空白：屏幕只能显示、按钮只能翻菜单，从设备
@@ -211,15 +211,17 @@ ESP-IDF 原生 `esp_http_client`，不受影响；`FreeInkBook`/`ContentProtecti
   WiFi 的时间片，这是芯片本身的限制，代码里点出来了，没有（也没法）"修
   掉"。
 
-**⚠️ 未经实机验证**：引脚定义（SCLK8/MOSI10/CS21/DC4/RST5/BUSY6、SD
-MISO7/CS12、ADC 按键、电池 ADC0、16MB DIO Flash）直接取自 FreeInk SDK 的
-`BoardConfig.h`（`XTEINK_X4` profile）与其 `platformio.sample.ini`，SD 卡部
-分对照了 `SDCardManager.cpp` 的真实实现（包括"SD 必须先于显示屏初始化"这个
-反直觉的共享总线细节），集成过程也对照了 Arduino-ESP32 官方的 "Arduino as an
-ESP-IDF component" 文档，但这个开发环境没有真实的 Xteink X4 硬件、也没有
-ESP-IDF 工具链可以实际编译烧录验证。请把它当作和项目里其它"能编译但未在真机
-验证"的通道（DingTalk/Discord/Slack 等）同等对待——**烧录前请先自行
-`idf.py build` 确认能编译**，并在真机上测试。
+**⚠️ 编译验证通过，未经实机验证**：引脚定义（SCLK8/MOSI10/CS21/DC4/RST5/
+BUSY6、SD MISO7/CS12、ADC 按键、电池 ADC0、16MB DIO Flash）直接取自 FreeInk
+SDK 的 `BoardConfig.h`（`XTEINK_X4` profile）与其 `platformio.sample.ini`，
+SD 卡部分对照了 `SDCardManager.cpp` 的真实实现（包括"SD 必须先于显示屏初始
+化"这个反直觉的共享总线细节），集成过程也对照了 Arduino-ESP32 官方的
+"Arduino as an ESP-IDF component" 文档。`./build.sh xteink_x4 build`
+（ESP-IDF release/v5.5）已经真实跑通并产出 `espclaw.bin`（见 PLAN.md
+Step 12.9 记录的五个真实构建期 bug 和修法），但这个开发环境没有真实的
+Xteink X4 硬件，仍然没有烧录/点亮验证过。请把它当作和项目里其它"能编译但未
+在真机验证"的通道（DingTalk/Discord/Slack 等）同等对待，在真机上测试前留意
+观察实际表现。
 
 由于 X4 的全部 GPIO 都已分配给显示屏/按键/电池/SD/USB，`xteink_x4` 的
 sdkconfig 默认**关闭了通用 `gpio_write`/`gpio_read` 工具**（`GPIO_MIN_PIN` >

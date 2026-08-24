@@ -99,13 +99,32 @@ else()
     list(APPEND SRCS "mem/kv_store_nvs.c")
 endif()
 
-# Only pull in the FreeInk/Arduino bridge component when the e-ink channel is
-# enabled (only true for the xteink_x4 board's sdkconfig.defaults). On every
-# other board this component isn't even discovered by CMake (see the
-# top-level CMakeLists.txt's EXTRA_COMPONENT_DIRS gate), so REQUIRES-ing it
-# unconditionally would break every other build.
+# Only pull in the FreeInk/Arduino bridge component when building the
+# xteink_x4 board. On every other board this component isn't even
+# discovered by CMake (see the top-level CMakeLists.txt's
+# EXTRA_COMPONENT_DIRS gate), so REQUIRES-ing it unconditionally would
+# break every other build with "component xteink_x4 not found".
+#
+# Gated on $ENV{ESPCLAW_BOARD} — an OS environment variable, deliberately
+# NOT the `-D ESPCLAW_BOARD=...` CMake cache variable of the same name,
+# and NOT CONFIG_ESPCLAW_CHANNEL_EINK. ESP-IDF computes every component's
+# REQUIRES/PRIV_REQUIRES in a separate, sandboxed `cmake -P` process
+# (tools/cmake/scripts/component_get_requirements.cmake) that runs BEFORE
+# sdkconfig is loaded and receives none of the parent build's `-D` cache
+# variables — only a small fixed set of ESP-IDF's own registered "build
+# properties" (confirmed empirically: a real build discovered xteink_x4
+# via EXTRA_COMPONENT_DIRS but never linked it into main, because neither
+# `CONFIG_ESPCLAW_CHANNEL_EINK` nor a plain `${ESPCLAW_BOARD}` -D variable
+# resolved to anything inside that sandboxed pass — both came back empty
+# even though the SAME variables correctly resolved moments later, in the
+# normal pass that builds the SRCS list above). What DOES survive into
+# that sandboxed process is the OS environment: `execute_process()`
+# inherits the parent shell's environment unless told not to, so
+# build.sh's `export ESPCLAW_BOARD=...` (not just `-D`) makes
+# `$ENV{ESPCLAW_BOARD}` visible even there — confirmed the same way,
+# by printing it from inside that exact sandboxed pass.
 set(ESPCLAW_EXTRA_REQUIRES "")
-if(CONFIG_ESPCLAW_CHANNEL_EINK)
+if("$ENV{ESPCLAW_BOARD}" STREQUAL "xteink_x4")
     list(APPEND ESPCLAW_EXTRA_REQUIRES xteink_x4)
 endif()
 

@@ -61,7 +61,20 @@
 # owns, instead of opening a second, conflicting SPI bus the way ESP-IDF's
 # native esp_vfs_fat_sdspi_mount() would.
 
-if(NOT CONFIG_ESPCLAW_CHANNEL_EINK)
+# Gated on $ENV{ESPCLAW_BOARD}, not CONFIG_ESPCLAW_CHANNEL_EINK — see the
+# matching comment in ../../main/CMakeLists.txt for why. The same sandboxed
+# early-requirements-expansion `cmake -P` process that never sees
+# CONFIG_ESPCLAW_CHANNEL_EINK also processes THIS file (to harvest its own
+# REQUIRES); an early `return()` here before idf_component_register() runs
+# means this component is never "registered" at all for that pass, so
+# main's REQUIRES on it fails with "component not registered" even though
+# main's own REQUIRES list correctly includes "xteink_x4" — confirmed by
+# hitting exactly that error with this guard still on CONFIG_*. The OS
+# environment variable survives into that sandboxed pass the same way it
+# does for main, so this component now consistently registers (and its
+# CONFIG_ESPCLAW_CHANNEL_EINK-based logic further down still applies to
+# what it actually contains) whenever it's built as the xteink_x4 board.
+if(NOT "$ENV{ESPCLAW_BOARD}" STREQUAL "xteink_x4")
     return()
 endif()
 
@@ -156,11 +169,21 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     # NimBLE central code instead of its no-op stub bodies. Must be defined
     # before any file in this component includes BoardConfig.h (a
     # target-wide -D flag satisfies that for every translation unit) — see
-    # components/xteink_x4/include/hal_ble_keyboard.h.
+    # board_components/xteink_x4/include/hal_ble_keyboard.h.
     FREEINK_CAP_BLE_HID_HOST=1
 )
 
 # FreeInk's BoardConfig.h uses C++20 features (PlatformIO builds it with
 # -std=gnu++2a). Force the same standard for this component regardless of
 # the project-wide default so it compiles the same way upstream does.
-target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu++2a)
+#
+# -Wno-error=comment: the project-wide build treats -Wall as -Werror. FreeInk's
+# own FreeInkUIIcon.h (vendored, third_party/freeink-sdk submodule — not ours
+# to edit) and this component's generated icons_gen.h both document the
+# tools/gen_icons.py invocation with a `//`-commented example that continues
+# across lines via a trailing backslash; GCC's -Wcomment flags that as a
+# "multi-line comment" even though it's just two separate // comment lines,
+# not an unterminated block comment. Confirmed by an actual build failing on
+# exactly this in both files — scoped to this component, not project-wide,
+# since it's specific to FreeInk's own comment style.
+target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu++2a -Wno-error=comment)

@@ -8,7 +8,7 @@
  * is the SAME JSON schema FreeInk's own offline "Generated Screens" tool
  * compiles (freeink-sdk/libs/ui/FreeInkUI/tools/gen_screen.py,
  * docs/freeink-ui.md#generated-screens) — this board interprets it at
- * runtime instead (components/xteink_x4/src/screen_json.cpp is the
+ * runtime instead (board_components/xteink_x4/src/screen_json.cpp is the
  * interpreter; read that file for exactly which component `type`s v1
  * supports and its two ESPClaw-specific schema extensions). This file's
  * only job is pulling the `children` array out of the tool call's JSON as

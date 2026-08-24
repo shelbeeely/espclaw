@@ -104,9 +104,17 @@ fi
 # IDF 通用参数（ESP-IDF 5.5 正确语法）
 IDF_ARGS="-D SDKCONFIG=${SDKCONFIG_FILE} -D SDKCONFIG_DEFAULTS=\"${SDKDEFAULTS}\""
 
-# Xteink X4 需要 FreeInk SDK 子模块 + components/xteink_x4 桥接组件
+# Xteink X4 需要 FreeInk SDK 子模块 + board_components/xteink_x4 桥接组件
 if [ "$BOARD" = "xteink_x4" ]; then
     IDF_ARGS="${IDF_ARGS} -D ESPCLAW_BOARD=xteink_x4"
+    # Also export as a real OS environment variable, not just a CMake -D cache
+    # variable: ESP-IDF computes each component's REQUIRES/PRIV_REQUIRES in a
+    # separate sandboxed `cmake -P` process (tools/cmake/scripts/
+    # component_get_requirements.cmake) that runs before sdkconfig is loaded
+    # and does not receive the parent build's -D cache variables — only the
+    # OS environment survives into it. main/CMakeLists.txt reads
+    # $ENV{ESPCLAW_BOARD} for exactly this reason; see the comment there.
+    export ESPCLAW_BOARD=xteink_x4
     if [ ! -f "third_party/freeink-sdk/libs/hardware/BoardConfig/include/BoardConfig.h" ]; then
         log_error "third_party/freeink-sdk 子模块为空。请先运行: git submodule update --init --recursive"
     fi

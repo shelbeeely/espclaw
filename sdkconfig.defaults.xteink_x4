@@ -33,13 +33,50 @@ CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 # platformio.sample.ini base config for this board).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# CONFIG_PARTITION_TABLE_CUSTOM_FILENAME alone is a no-op: ESP-IDF's
+# PARTITION_TABLE_* choice defaults to PARTITION_TABLE_SINGLE_APP (a 1MB
+# factory partition) unless CONFIG_PARTITION_TABLE_CUSTOM=y actually
+# selects the custom-file branch of that choice. Without this, an actual
+# build silently fell back to the default 1MB single-app table — too small
+# for a binary that links in arduino-esp32 + NimBLE + FreeInk (0x15a400
+# bytes, confirmed by a real "app partition is too small" build failure —
+# the 16MB-flash partitions_16mb.csv below was never actually being used.
+CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16mb.csv"
 
 # Disable unused features
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
-CONFIG_LWIP_IPV6=n
 CONFIG_ESP_HTTPS_SERVER_ENABLE=n
 CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=n
+
+# Unlike every other ESPClaw board, this one can't disable LWIP_IPV6: pulling
+# in arduino-esp32 (required for the FreeInk SDK bridge, see
+# components/xteink_x4/idf_component.yml) transitively and unconditionally
+# pulls in espressif/esp-modbus (arduino-esp32's own idf_component.yml
+# REQUIREs it with no rule to skip it, even though ESPClaw never uses
+# Modbus). esp-modbus's mb_ports/tcp/*.c files are compiled unconditionally
+# by its CMakeLists.txt (not gated on CONFIG_FMB_COMM_MODE_TCP_EN) and call
+# mdns_query_aaaa()/LWIP_IPV6_NUM_ADDRESSES, which the mdns component only
+# declares under `#if CONFIG_LWIP_IPV6` (managed_components/espressif__mdns/
+# include/mdns.h) — with IPv6 off, that's an implicit-declaration compile
+# error, confirmed by an actual build. Enabling it is a real, if unwanted,
+# cost of depending on arduino-esp32, not a workaround.
+CONFIG_LWIP_IPV6=y
+
+# --- BleKeyboardHost / NimBLE requirements ---
+# components/xteink_x4's REQUIRES includes h2zero/esp-nimble-cpp (the C++
+# wrapper BleKeyboardHost.cpp uses via <NimBLEDevice.h>). esp-nimble-cpp's
+# own CMakeLists.txt REQUIRES ESP-IDF's native "bt" component, not a bundled
+# copy of NimBLE — but with Bluetooth off entirely (the default on every
+# other ESPClaw board, since none of them use BLE), ESP-IDF's bt component
+# CMakeLists.txt (components/bt/CMakeLists.txt) short-circuits to publishing
+# NO include dirs at all, including the ones under host/nimble that contain
+# syscfg/syscfg.h — which is why esp-nimble-cpp's own headers failed with
+# "syscfg/syscfg.h: No such file or directory" in an actual build. Selecting
+# the NimBLE host (over Bluedroid, ESP32-C3 only needs BLE) is what actually
+# turns that subtree on.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
 
 # --- FreeInk / Arduino-ESP32-as-a-component requirements ---
 # https://docs.espressif.com/projects/arduino-esp32/en/latest/esp-idf_component.html
