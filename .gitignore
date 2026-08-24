@@ -2,7 +2,16 @@
 build/
 sdkconfig
 sdkconfig.old
+sdkconfig.*.old
 dependencies.lock
+
+# Per-board generated sdkconfig files not already tracked as checked-in
+# reference configs (sdkconfig.xiao_c3/sdkconfig.xiao_s3 are intentionally
+# tracked; boards added later default to untracked/regenerated-by-build).
+sdkconfig.c3
+sdkconfig.c5
+sdkconfig.s3
+sdkconfig.xteink_x4
 
 # Managed components cache
 managed_components/
