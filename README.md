@@ -194,7 +194,12 @@ back to the agent, as an inbound message naming whichever `action` the
 screen declared. Icons (an ESPClaw-only schema extension, `"icon"` on a list
 item) are a fixed set of 28 rasterized once offline from
 [Lucide](https://github.com/lucide-icons/lucide) SVGs and compiled into
-flash — no on-device SVG rendering.
+flash — no on-device SVG rendering. `get_diagnostics` reports richer heap
+stats (largest free block, all-time low-water mark) via FreeInk's
+`MemoryManager`, on top of raw free bytes. And `xteink_x4` can pair with an
+external BLE keyboard (FreeInk's `BleKeyboardHost`, a NimBLE central — hold
+BACK+CONFIRM together to enter pairing, a device-local flow, not an agent
+tool) for the eink channel's first real free-text chat input path.
 
 ### Notification Channels (10)
 
@@ -212,7 +217,7 @@ flash — no on-device SVG rendering.
 | Lark | Outbound | Feishu bot + signature | WIP |
 | Pushplus | Outbound | Unified push service | WIP |
 | Bark | Outbound | iOS push notification | WIP |
-| E-ink (Xteink X4) | Bidirectional | On-device display + buttons + SD card via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
+| E-ink (Xteink X4) | Bidirectional | On-device display + buttons + SD card + paired BLE keyboard via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
 
 All channels are conditionally compiled via `CONFIG_ESPCLAW_CHANNEL_xxx`. The
 e-ink channel is additionally only ever built for the `xteink_x4` board — see

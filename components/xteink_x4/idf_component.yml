@@ -9,3 +9,16 @@ dependencies:
     version: ">=5.3,<6.2"
   espressif/arduino-esp32:
     version: ">=3.0.0,<4.0.0"
+  ## BleKeyboardHost (libs/network/BleKeyboardHost) needs a real NimBLE C++
+  ## wrapper — its own library.json says to add PlatformIO's
+  ## "h2zero/NimBLE-Arduino@^2.3.8" to lib_deps ("NOT esp-nimble-cpp"), but
+  ## that's PlatformIO-registry naming; h2zero/NimBLE-Arduino and
+  ## h2zero/esp-nimble-cpp are the same underlying project (same author,
+  ## same NimBLEDevice.h API) packaged for two different build systems —
+  ## this is the ESP-IDF Component Registry name for it. Confirmed via the
+  ## registry API (components.espressif.com) that this is a real, actively
+  ## published component (v2.5.0+) and that espressif/arduino-esp32 does
+  ## NOT already pull it in transitively, so it's a genuinely new
+  ## dependency, not a duplicate.
+  h2zero/esp-nimble-cpp:
+    version: ">=2.3.8,<3.0.0"

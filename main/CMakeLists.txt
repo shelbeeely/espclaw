@@ -91,6 +91,7 @@ endif()
 
 if(CONFIG_ESPCLAW_CHANNEL_EINK)
     list(APPEND SRCS "channel/channel_eink.c")
+    list(APPEND SRCS "channel/ble_pairing.c")
     list(APPEND SRCS "mem/kv_store_sd.c")
     list(APPEND SRCS "agent/session_store_sd.c")
     message(STATUS "ESPClaw: Xteink X4 e-ink channel enabled")

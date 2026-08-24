@@ -25,6 +25,20 @@
 #                        libs/assets/Icons/include/Icon.h — the actual icon
 #                        BITMAPS are NOT generated at ESPClaw build time; see
 #                        src/icons_gen.h, generated once offline)
+#   - MemoryManager    (hardware-agnostic heap diagnostics/pressure
+#                        management over ESP-IDF's heap-capabilities
+#                        allocator — no board-specific code, its own header
+#                        says so; wired up for get_diagnostics's
+#                        fragmentation/low-water-mark reporting, see
+#                        include/hal_memory.h)
+#   - BleKeyboardHost  (NimBLE central: pairs with an external BLE HID
+#                        keyboard and emits translated key events. The X4's
+#                        ESP32-C3 has a real BLE radio; this is the first
+#                        free-text input path the eink channel has ever
+#                        had. Opt-in via FREEINK_CAP_BLE_HID_HOST=1 below —
+#                        off by default in BoardConfig.h, and its stub
+#                        bodies pull in no BLE code when off. See
+#                        include/hal_ble_keyboard.h)
 #
 # Every FreeInk driver file is guarded internally by `#if FREEINK_DRIVER_*`
 # (derived from -DFREEINK_DEVICE_X4=1 below), so globbing the whole
@@ -81,6 +95,8 @@ file(GLOB FREEINK_BATTERY_SRCS         "${FREEINK_LIBS_DIR}/hardware/BatteryMoni
 file(GLOB FREEINK_XTEINKDETECT_SRCS    "${FREEINK_LIBS_DIR}/hardware/XteinkDetect/src/*.cpp")
 file(GLOB FREEINK_SDCARD_SRCS          "${FREEINK_LIBS_DIR}/hardware/SDCardManager/src/*.cpp")
 file(GLOB FREEINK_UI_SRCS              "${FREEINK_LIBS_DIR}/ui/FreeInkUI/src/*.cpp")
+file(GLOB FREEINK_MEMORY_SRCS          "${FREEINK_LIBS_DIR}/hardware/MemoryManager/src/*.cpp")
+file(GLOB FREEINK_BLE_KBD_SRCS         "${FREEINK_LIBS_DIR}/network/BleKeyboardHost/src/*.cpp")
 file(GLOB_RECURSE SDFAT_SRCS           "${SDFAT_DIR}/src/*.cpp")
 
 idf_component_register(
@@ -88,12 +104,16 @@ idf_component_register(
         "src/eink_bridge.cpp"
         "src/screen_json.cpp"
         "src/sd_bridge.cpp"
+        "src/memory_bridge.cpp"
+        "src/ble_keyboard_bridge.cpp"
         ${FREEINK_DISPLAY_SRCS}
         ${FREEINK_INPUT_SRCS}
         ${FREEINK_BATTERY_SRCS}
         ${FREEINK_XTEINKDETECT_SRCS}
         ${FREEINK_SDCARD_SRCS}
         ${FREEINK_UI_SRCS}
+        ${FREEINK_MEMORY_SRCS}
+        ${FREEINK_BLE_KBD_SRCS}
         ${SDFAT_SRCS}
     INCLUDE_DIRS
         "include"
@@ -106,6 +126,8 @@ idf_component_register(
         "${FREEINK_LIBS_DIR}/hardware/SDCardManager/include"
         "${FREEINK_LIBS_DIR}/ui/FreeInkUI/include"
         "${FREEINK_LIBS_DIR}/assets/Icons/include"
+        "${FREEINK_LIBS_DIR}/hardware/MemoryManager/include"
+        "${FREEINK_LIBS_DIR}/network/BleKeyboardHost/include"
         "${SDFAT_DIR}/src"
         # src/screen_json.cpp (the eink JSON-screen interpreter) needs
         # main/util/json_util.h's field-extraction helpers to parse nested
@@ -117,7 +139,7 @@ idf_component_register(
         # libmain.a, always linked), so only the header needs reaching for —
         # same pattern this file already uses to reach third_party/ above.
         "${CMAKE_CURRENT_LIST_DIR}/../../main/util"
-    REQUIRES arduino-esp32
+    REQUIRES arduino-esp32 esp-nimble-cpp
 )
 
 # Device selection + single-framebuffer mode, matching FreeInk's own
@@ -130,6 +152,12 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     FREEINK_DEVICE_X4=1
     EINK_DISPLAY_SINGLE_BUFFER_MODE=1
     USE_UTF8_LONG_NAMES=1
+    # Opt-in (default 0 in BoardConfig.h): compiles BleKeyboardHost's real
+    # NimBLE central code instead of its no-op stub bodies. Must be defined
+    # before any file in this component includes BoardConfig.h (a
+    # target-wide -D flag satisfies that for every translation unit) — see
+    # components/xteink_x4/include/hal_ble_keyboard.h.
+    FREEINK_CAP_BLE_HID_HOST=1
 )
 
 # FreeInk's BoardConfig.h uses C++20 features (PlatformIO builds it with

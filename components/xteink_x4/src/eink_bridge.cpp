@@ -117,6 +117,15 @@ void message_screen_fn(ScreenT &screen, void *user)
 extern "C" void eink_on_confirm(void);
 extern "C" void eink_on_screen_action(const char *screen_id, const char *action_name, int value);
 
+/* Implemented in main/channel/ble_pairing.c (plain C) — a device-local
+ * (no agent tool) BLE-keyboard pairing UI shown through the same
+ * hal_screen_display()/update() machinery display_screen uses. Kept out
+ * of this C++ TU for the same reason as the two functions above: it's
+ * orchestration, not FreeInkApp/DisplayTarget plumbing. */
+extern "C" void ble_pairing_start(void);
+extern "C" bool ble_pairing_active(void);
+extern "C" void ble_pairing_cancel(void);
+
 extern "C" void espclaw_arduino_bootstrap(void)
 {
     initArduino();
@@ -223,6 +232,7 @@ extern "C" bool hal_screen_update(const char *children_json, bool full_refresh)
 extern "C" void hal_screen_close(void)
 {
     if (!s_ready || !s_app) return;
+    ble_pairing_cancel();
     espclaw::screen_json_clear();
     s_app->setScreen(message_screen_fn, nullptr, RefreshHint::Fast);
 }
@@ -234,12 +244,37 @@ extern "C" void hal_screen_tick(void)
     s_input->update();
     freeink::ui::InputSnapshot input = freeink::ui::snapshotFrom(*s_input);
 
+    /* BLE-keyboard pairing entry gesture: hold BACK+CONFIRM together on
+     * the plain view (not while already navigating some other JSON-
+     * composed screen — see this file's top comment on ble_pairing.c's
+     * design). Level-checked (isPressed), not edge-checked like
+     * InputSnapshot's fields, since "held together" needs both buttons
+     * down at once, not a same-tick press edge on both. s_gestureArmed
+     * debounces so this fires once per hold, not every tick while held. */
+    static bool s_gestureArmed = true;
+    const bool backHeld = s_input->isPressed(InputManager::BTN_BACK);
+    const bool confirmHeld = s_input->isPressed(InputManager::BTN_CONFIRM);
+    const bool comboHeld = backHeld && confirmHeld;
+    if (comboHeld) {
+        if (s_gestureArmed && !espclaw::screen_json_active()) {
+            ble_pairing_start();
+        }
+        s_gestureArmed = false;
+    } else {
+        s_gestureArmed = true;
+    }
+
     if (espclaw::screen_json_active()) {
         /* No v1 component registers InputBack (see screen_json.cpp), so a
          * BACK press never reaches render()'s ActionEvent on a JSON screen
-         * — check it directly, same as the plain view's global hotkeys. */
-        if (input.back) hal_screen_close();
-    } else {
+         * — check it directly, same as the plain view's global hotkeys.
+         * Also covers cancelling BLE pairing (hal_screen_close() resets
+         * ble_pairing's own state via ble_pairing_cancel() above). */
+        if (input.back && !comboHeld) hal_screen_close();
+    } else if (!comboHeld) {
+        /* Suppressed while the pairing combo is held — both buttons'
+         * individual press edges would otherwise ALSO fire this same
+         * tick (ask-for-status + sleep), stepping on the gesture. */
         if (input.confirm) eink_on_confirm();
         if (input.back) hal_eink_sleep();
     }

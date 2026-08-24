@@ -27,7 +27,7 @@ ESP-IDF 5.5 纯 C AI 助手固件，支持 ESP32-C3 / C5 / S3。
 - [x] Step 8.5 — ESP32-S3 支持（无 PSRAM 配置）
 - [ ] Step 9 — 生产就绪（OTA + 启动保护）← 下一步
 - [ ] Step 10 — S3 全功能（文件系统 + WebSocket，需 PSRAM）
-- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡/FreeInkUI 屏幕绘制/内置图标，⚠️ 未经实机验证）
+- [x] Step 12 — Xteink X4 移植（FreeInk SDK 显示/按键/SD 卡/FreeInkUI 屏幕绘制/内置图标/堆诊断/BLE 键盘配对，⚠️ 未经实机验证）
 
 **代码量：8,478 行 | 59 个源文件 | 固件 ~920KB**
 
@@ -513,6 +513,82 @@ Screens"的 JSON schema（`gen_screen.py` 编译进固定 C++ 那一套）。12.
   查：这段是安全敏感代码，没有走"加个 include 路径"的捷径，而是在
   `screen_json.cpp` 里单独重写了一份等价实现（同样两条检查 + `/data/`
   前缀），并在注释里标注"改一处记得改另一处"。
+
+### 12.8 补齐 X4 真正有硬件对应的 FreeInk 库：MemoryManager + BleKeyboardHost (已完成，⚠️ 未经实机验证)
+
+用户要求"把整个 FreeInk SDK 都用上"。逐个读了剩下没接的库（`PowerManager`/
+`UsbMassStorage`/`SecureNet`/`FreeInkBook`/`ContentProtection`/
+`RecoveryBoot`/`NearbyTransfer`/`ImageToneMapper`/`MemoryManager`/
+`BleKeyboardHost`）的真实源码/`library.json` 后确认：多数要么需要
+`BoardConfig.h` 里 `XTEINK_X4` profile 明确标记没有的硬件（`NO_TOUCH`/
+`NO_FRONTLIGHT`/`NO_AUDIO`/`NO_LEDS`/`NO_MIC`/`NO_SENSORS`/`NO_SDMMC`/
+`NO_GAUGE`），要么和 ESPClaw 自身设计冲突（`PowerManager` 的 MCU 深度睡眠
+会丢 WiFi/TCP 状态）或收益不成立（`UsbMassStorage` 需要 C3 没有的 USB-OTG；
+`SecureNet` 解决的是 ESPClaw 用的原生 ESP-IDF TLS 栈根本没有的问题；
+`FreeInkBook`/`ContentProtection` 是电子书阅读器/DRM，和聊天 agent 固件没
+有交集；`RecoveryBoot`/`NearbyTransfer`/`ImageToneMapper` 机制可行但缺配套
+基础设施——见 BOARDS.md 对应小节的详细列表）。真正落地的只有两个：
+
+**`MemoryManager`**：库自己的头注释就是"nothing here is board-specific"，
+纯软件的堆报告/回收封装。新增
+`components/xteink_x4/include/hal_memory.h` + `src/memory_bridge.cpp`，只
+暴露三个只读函数（`hal_memory_free_bytes/largest_free_block/
+min_free_ever`，全部读 `MemPool::Internal`——X4 没有 PSRAM，读那个池永远是
+0，没有暴露）。`main/tool/tool_system.c` 的 `get_diagnostics` 在
+`CONFIG_ESPCLAW_CHANNEL_EINK` 下改用这三个数字，取代只报
+`esp_get_free_heap_size()` 一个数——长期在线、跑 WiFi/TLS/LLM 负载的设备，
+堆碎片化（而不是单纯堆耗尽）才是真正常见的失效模式，最大连续空闲块和历史
+最低空闲字节数是原来那一个数字看不出来的。`MemoryManager` 自带的缓存回收
+注册表、定长 arena、具名任务栈复用槽位这几个更重的功能这次没接——要收益
+就得把 WiFi/MQTT/TLS 现有任务的栈分配方式全部改一遍，改动/风险和"多读三
+个数字"完全不是一个量级，目前也没有实际证据表明遇到了碎片化问题，等真的
+需要再加。
+
+**`BleKeyboardHost`**：C3 有真正的 BLE 5.0 radio（只是没有经典蓝牙），这
+是一个 NimBLE central，配对外部 BLE HID 键盘并翻译出按键事件。这填上了
+eink 通道一直存在的空白：屏幕只能显示回复，按钮只能翻 agent 画的菜单
+（`display_screen`），设备本身完全没有输入自由文本给 agent 的办法。
+
+- 依赖解析（真正核实过，不是猜的）：FreeInk 自己的 `library.json` 写的是
+  PlatformIO 包名 `h2zero/NimBLE-Arduino`，但 `idf_component.yml` 走的是
+  ESP-IDF Component Registry，两边命名空间不通用。用
+  `components.espressif.com` 的接口实测（`curl`）确认了 ESP-IDF 侧对应
+  的真实、在维护的包是 `h2zero/esp-nimble-cpp`（同一作者、同一套
+  `NimBLEDevice.h` API，只是打包给两套不同构建系统），并且确认
+  `espressif/arduino-esp32` 组件本身**不会**自动带上它——所以这是真正需
+  要新增、不是重复的依赖，加进了 `components/xteink_x4/idf_component.yml`
+  和 `CMakeLists.txt` 的 `REQUIRES`。`BleKeyboardHost` 本身是"能力开
+  关"设计（`FREEINK_CAP_BLE_HID_HOST`，`BoardConfig.h` 里默认 0，不开就链
+  接空桩、不拉任何 BLE 代码），`xteink_x4/CMakeLists.txt` 里
+  `target_compile_definitions` 显式设成 1。
+- `components/xteink_x4/include/hal_ble_keyboard.h` + `src/
+  ble_keyboard_bridge.cpp`：初始化、扫描控制、扫描结果查询、连接/断开、
+  以及最关键的 `hal_ble_keyboard_poll(line_out, line_sz)`——每 50ms 调一
+  次（和 `hal_screen_tick()` 同一个 tick），内部把 `BleKeyboardHost::
+  popKey()` 吐出的按键攒成一行，回车键触发时返回 true 并把整行交出来。
+  行缓冲区、退格处理都在这一个函数里，库本身只按键发事件。
+- **配对是设备本地手势，不是新工具**：延续 `display_screen` 那轮"工具数
+  量要少"的方向——配对是低频、一次性操作，没必要占一次 LLM 往返。新增
+  `main/channel/ble_pairing.{h,c}`，一个 IDLE→SCANNING→SHOWING_RESULTS→
+  CONNECTING→MESSAGE 的状态机：长按 BACK+CONFIRM 组合键触发
+  （`eink_bridge.cpp` 的 `hal_screen_tick()` 里用 `InputManager::
+  isPressed()` 做电平检测，不是 `InputSnapshot` 那种边沿检测，因为"同时
+  按住"这个条件本来就不是边沿；同时要把这两个键各自的全局热键行为在组合
+  键按住的这一帧里抑制掉，否则会同时触发"问状态"和"休眠"）。配对界面复
+  用 `display_screen` 同一套 JSON 屏幕机制渲染（`hal_screen_display`/
+  `hal_screen_update` 是普通 C 函数，agent 工具和这里的 C 代码都能直接
+  调），但列表选中触发的 `action` 会在 `channel_eink.c` 的
+  `eink_on_screen_action()` 里先经过 `ble_pairing_handle_action()` 拦
+  截——如果是配对流程自己的选择（`screen_id=="ble_pair"`），直接处理，
+  不转发给 agent；BLE 设备名来自不可信的广播数据，拼 JSON 字符串前做了转
+  义（转义 `"`/`\`，丢弃控制字符），避免奇怪的设备名打断 JSON 结构。
+- 配对成功后，`eink_render_task`（`channel_eink.c`）每个 tick 调
+  `hal_ble_keyboard_poll()`，拿到完整一行就走
+  `message_bus_post_inbound()`——和 `eink_on_confirm()` 完全一样的路
+  径——这是 eink 通道第一次有了真正的自由文本输入。
+- BLE 和 WiFi 共用 C3 唯一的 2.4GHz radio（时分复用共存），扫描/配对期间
+  会挤占本该给 WiFi 的时间片——这是芯片本身的限制，代码注释里点明了，不
+  去（也没法）"修掉"。
 
 ---
 

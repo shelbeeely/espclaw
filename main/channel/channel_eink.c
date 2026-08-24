@@ -6,11 +6,14 @@
  * called from channel_serial.c's router, same pattern as telegram_post() /
  * mqtt_post()). On the plain message view, CONFIRM (a global hotkey, not
  * routed through any on-screen component — see eink_bridge.cpp's doc
- * comment for why) triggers a fixed status query; BACK sleeps the display.
- * When the agent has composed a screen via display_screen/update_screen
- * (main/tool/tool_eink_draw.c), a fired list/footer/button action instead
- * comes back through eink_on_screen_action() below, and BACK closes that
- * screen back to this plain view.
+ * comment for why) triggers a fixed status query; BACK sleeps the display;
+ * holding BACK+CONFIRM together opens BLE-keyboard pairing (ble_pairing.c
+ * — a device-local UI, not an agent tool). When the agent has composed a
+ * screen via display_screen/update_screen (main/tool/tool_eink_draw.c), a
+ * fired list/footer/button action instead comes back through
+ * eink_on_screen_action() below (which first offers it to ble_pairing.c,
+ * in case it's a pairing-flow selection rather than something for the
+ * agent), and BACK closes that screen back to this plain view.
  *
  * Backed by the FreeInk SDK via components/xteink_x4/hal_eink.h and
  * hal_screen.h — see those headers for hardware details and the "not yet
@@ -23,6 +26,8 @@
 #include "platform.h"
 #include "hal_eink.h"
 #include "hal_screen.h"
+#include "hal_ble_keyboard.h"
+#include "ble_pairing.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -53,6 +58,8 @@ void eink_on_confirm(void)
  * display_screen was last called with (may be ""). */
 void eink_on_screen_action(const char *screen_id, const char *action_name, int value)
 {
+    if (ble_pairing_handle_action(screen_id, action_name, value)) return;
+
     inbound_msg_t msg = {0};
     if (screen_id && screen_id[0]) {
         snprintf(msg.text, sizeof(msg.text), "[eink] screen '%s': action=%s value=%d", screen_id, action_name, value);
@@ -66,8 +73,21 @@ void eink_on_screen_action(const char *screen_id, const char *action_name, int v
 
 static void eink_render_task(void *arg)
 {
+    static char ble_line[CHANNEL_RX_BUF_SIZE];
     while (1) {
         hal_screen_tick();
+        ble_pairing_tick();
+        /* A paired BLE keyboard's typed lines are real chat input — the
+         * only free-text path this channel has (button navigation only
+         * fires named `action`s, never arbitrary text). Post it the same
+         * way eink_on_confirm()/eink_on_screen_action() do. */
+        if (hal_ble_keyboard_poll(ble_line, sizeof(ble_line))) {
+            inbound_msg_t msg = {0};
+            strncpy(msg.text, ble_line, sizeof(msg.text) - 1);
+            msg.source = MSG_SOURCE_EINK;
+            msg.chat_id = 0;
+            message_bus_post_inbound(s_bus, &msg, pdMS_TO_TICKS(100));
+        }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
@@ -92,6 +112,10 @@ static esp_err_t eink_start(message_bus_t *bus)
     }
 
     hal_eink_show("ESPClaw", "Ready. Press CONFIRM to ask for status.", true);
+
+    if (!hal_ble_keyboard_init()) {
+        ESP_LOGW(TAG, "BLE keyboard init failed — pairing/typed input unavailable, display still works");
+    }
 
     xTaskCreate(eink_render_task, "eink_render", EINK_RENDER_TASK_STACK_SIZE, NULL,
                 CHANNEL_TASK_PRIORITY, NULL);

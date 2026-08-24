@@ -12,6 +12,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+#include "hal_memory.h"
+#endif
 
 static bool tool_delay(const char *input_json, char *result_buf, size_t result_sz)
 __attribute__((unused));
@@ -41,12 +44,29 @@ static bool tool_system_diagnostics(const char *input_json, char *result_buf, si
 
     uint64_t uptime_s = (uint64_t)(esp_timer_get_time() / 1000000ULL);
 
+#ifdef CONFIG_ESPCLAW_CHANNEL_EINK
+    /* FreeInk's MemoryManager reports fragmentation (largest contiguous
+     * free block) and an all-time low-water mark — esp_get_free_heap_size()
+     * alone can't tell "plenty of free bytes but nothing above N allocates"
+     * apart from "actually low on memory", and the low-water mark is the
+     * only way to see a leak that's since been reclaimed. See hal_memory.h. */
+    snprintf(result_buf, result_sz,
+             "Chip: %s | Heap: %lu bytes free (largest block: %lu, min ever: %lu) | "
+             "Uptime: %llus | GPIO allowed: [%s]",
+             ESPCLAW_TARGET_NAME,
+             (unsigned long)hal_memory_free_bytes(),
+             (unsigned long)hal_memory_largest_free_block(),
+             (unsigned long)hal_memory_min_free_ever(),
+             uptime_s,
+             gpio_pins[0] ? gpio_pins : "none");
+#else
     snprintf(result_buf, result_sz,
              "Chip: %s | Heap: %lu bytes free | Uptime: %llus | GPIO allowed: [%s]",
              ESPCLAW_TARGET_NAME,
              (unsigned long)esp_get_free_heap_size(),
              uptime_s,
              gpio_pins[0] ? gpio_pins : "none");
+#endif
     return true;
 }
 

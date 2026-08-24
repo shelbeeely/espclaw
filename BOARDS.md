@@ -165,6 +165,52 @@ DSL）：
   几行列表+两个 footer 按钮，紧凑地写勉强能塞进 1000 字节左右，工具说明里
   也这么提醒 agent）。
 
+**其余 FreeInk 库的取舍**：用户要求"把 FreeInk SDK 都用上"，逐个读了剩下没
+接的库的真实源码后，只接了这块板子**真的有对应硬件**的两个，其余的要么需要
+`BoardConfig.h` 里 `XTEINK_X4` profile 明确标了没有的硬件（`NO_TOUCH`/
+`NO_FRONTLIGHT`/`NO_AUDIO`/`NO_LEDS`/`NO_MIC`/`NO_SENSORS`/`NO_SDMMC`/
+`NO_GAUGE`——触摸、暖光、音频、LED、麦克风、RTC/IMU/温湿度传感器、原生
+SDMMC、电量计都没有），要么和 ESPClaw 自己的设计冲突或没有实际收益
+（`PowerManager` 的深度睡眠会丢失 WiFi/TCP 状态，和常驻在线的设计冲突；
+`UsbMassStorage` 需要 C3 没有的原生 USB-OTG 外设；`SecureNet` 解决的是
+PlatformIO 预编译 mbedTLS 阉割 TLS 1.3 的问题，ESPClaw 用的是源码编译的
+ESP-IDF 原生 `esp_http_client`，不受影响；`FreeInkBook`/`ContentProtection`
+是 EPUB 阅读器和图书 DRM，和聊天 agent 固件没有交集；`RecoveryBoot`/
+`NearbyTransfer`/`ImageToneMapper` 机制上可行但要么需要一套 ESPClaw 没有的
+配套基础设施——单独的恢复固件镜像、对端设备——要么解决的不是真正的瓶颈）：
+
+- **`MemoryManager`**（`components/xteink_x4/include/hal_memory.h`）——库自
+  己的头文件写明"不涉及任何具体板子"，纯粹是 ESP-IDF 堆分配器上的一层报告/
+  回收封装。接进了 `get_diagnostics` 工具：原来只报 `esp_get_free_heap_size()`
+  一个数字，现在还报最大连续空闲块（碎片化程度的信号——空闲字节数够但分配
+  仍然失败，就是这个数字太小）和开机以来的历史最低空闲字节数（能看出曾经
+  发生过、后来又回收掉的内存压力）。`MemoryManager` 自带的缓存回收注册表/
+  定长 arena/具名任务栈复用槽位这些更重的功能这次**没有**接，因为要收益就
+  得把 WiFi/MQTT/TLS 这些现有任务的栈分配方式全部改一遍，改动和风险都远大
+  于"多读三个堆统计数字"，目前也没有迹象表明真的遇到了碎片化问题。
+- **`BleKeyboardHost`**（`components/xteink_x4/include/hal_ble_keyboard.h`，
+  `main/channel/ble_pairing.{h,c}`）——C3 有真正的 BLE 5.0 radio（只是没有
+  经典蓝牙），这个库是配对/连接外部 BLE HID 键盘的 NimBLE central。这填上
+  了 eink 通道一直以来的一个真实空白：屏幕只能显示、按钮只能翻菜单，从设备
+  本身完全没法打字给 agent。配对入口是**长按 BACK+CONFIRM 组合键**（不是新
+  增 agent 工具——延续了 `display_screen` 那轮"工具数量要少"的方向，配对这
+  种低频、一次性的操作没必要占一次 LLM 往返），配对界面复用
+  `display_screen` 同一套 JSON 屏幕机制渲染（一个 `list` 展示扫描到的设备），
+  但选中列表项触发的 `action` 会先经过 `ble_pairing_handle_action()`
+  （`main/channel/channel_eink.c` 的 `eink_on_screen_action()` 里）拦下来处
+  理，不会转发给 agent。配对成功后，键盘上敲的每一行文字（回车结束一行）
+  就是一条真正的聊天消息，走的是和 `eink_on_confirm()` 完全一样的
+  `message_bus_post_inbound()` 路径。依赖上有一个坑：FreeInk 自己的
+  `library.json` 写的是 PlatformIO 包名 `h2zero/NimBLE-Arduino`，但
+  `idf_component.yml` 走的是 ESP-IDF Component Registry，两边不是同一个命
+  名空间——通过 `components.espressif.com` 的接口实测确认了对应的注册表包
+  是 `h2zero/esp-nimble-cpp`（同一个作者、同一套 `NimBLEDevice.h` API，只
+  是打包给两套不同构建系统），而且 `espressif/arduino-esp32` 组件本身**不
+  会**自动带上它，所以是真正需要新增、不是重复的依赖。BLE 和 WiFi 共用 C3
+  唯一的 2.4GHz radio（时分复用共存），扫描/配对期间会占用一部分本该给
+  WiFi 的时间片，这是芯片本身的限制，代码里点出来了，没有（也没法）"修
+  掉"。
+
 **⚠️ 未经实机验证**：引脚定义（SCLK8/MOSI10/CS21/DC4/RST5/BUSY6、SD
 MISO7/CS12、ADC 按键、电池 ADC0、16MB DIO Flash）直接取自 FreeInk SDK 的
 `BoardConfig.h`（`XTEINK_X4` profile）与其 `platformio.sample.ini`，SD 卡部
