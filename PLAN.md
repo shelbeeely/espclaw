@@ -679,6 +679,55 @@ lock 文件被正确裁剪，两块板子和 `xteink_x4` 一起重新编译通�
 件上烧录/点亮过**，12.1-12.8 里每一条 "⚠️ 未经实机验证" 的性质没变，只
 是"未经实机验证"和"从未被编译器看过"从今天起是两件不同的事了。
 
+### 12.10 移除所有非 Xteink X4 的板级支持（已完成）
+
+用户明确要求："remove support for anything that isn't the xteink x4. this
+firmware is specific to that device"——ESPClaw 从"多板通用 agent 固件"
+收窄为"Xteink X4 专用固件"。FreeInk SDK 本身硬件无关，未来要支持别的
+FreeInk 设备时再重新引入多板结构，但现在只有一块真实硬件目标。
+
+删除的文件：9 个非 X4 的 `sdkconfig.defaults.*`（xiao_esp32c3/c5/c6、
+xiao_esp32s3/sense/plus、esp32c3/c5/s3）+ 裸 `sdkconfig.defaults`（XIAO
+S3 遗留默认值）、已跟踪的 `sdkconfig.xiao_c3`/`sdkconfig.xiao_s3`、
+`partitions_4mb.csv`/`partitions_8mb_ota.csv`（只有非 X4 板子用）。
+
+简化的构建/CMake 逻辑——12.9 里那套"$ENV{ESPCLAW_BOARD} 才能穿透 ESP-IDF
+早期扩展沙盒"的复杂手法，存在的唯一理由是要在多板之间隔离；board 只剩一
+块之后，这层隔离本身就不再需要了：
+
+- `build.sh` 去掉整个板子 `case` 分支和 `$1` 板名参数，直接写死
+  `esp32c3` / `sdkconfig.defaults.xteink_x4`；不再 `export`/`-D`
+  `ESPCLAW_BOARD`。
+- 顶层 `CMakeLists.txt`：`EXTRA_COMPONENT_DIRS` 无条件设为
+  `board_components`，去掉 `if(ESPCLAW_BOARD STREQUAL "xteink_x4")`。
+- `main/CMakeLists.txt`：`REQUIRES` 无条件带上 `xteink_x4`，去掉整段
+  `$ENV{ESPCLAW_BOARD}` 判断和配套注释。
+- `board_components/xteink_x4/CMakeLists.txt`：去掉
+  `if(NOT "$ENV{ESPCLAW_BOARD}" STREQUAL "xteink_x4") return()` 早退
+  守卫——这个组件现在永远是构建的一部分，没有"其它板子"需要防它泄漏。
+
+代码层面的简化（`main/platform.h`/`main/config.h`）：这两个文件原本按
+`ESP32S3`/`ESP32C3`/`ESP32C5` 三路分支，S3 分支的
+`ESPCLAW_HAS_WEBSOCKET`/`_HTTP_PROXY`/`_FILE_TOOLS`/`_LITTLEFS`/
+`_HEARTBEAT`（先 grep 确认过，除了自己的宏定义外，`main/` 里没有任何代码
+真正读它们——从来没实现过，只是预留的旗标）连带 `WS_PORT`/
+`HEARTBEAT_INTERVAL_MS` 一起删掉；`platform.h` 收窄成单一 ESP32-C3、
+无 PSRAM 分支（`#error` 兜底非 C3 目标）；`config.h` 里按
+`ESPCLAW_HAS_PSRAM` 分叉的所有 buffer/stack size 常量收窄成 C3 那一档
+数值（反正 `ESPCLAW_HAS_PSRAM` 现在恒为 0）。`CONFIG_ESPCLAW_CHANNEL_EINK`
+这层 Kconfig 开关本身没动——这是板内的通道开关，不是板间隔离，用户没有
+要求拿掉在 X4 上关闭 eink 通道的能力。
+
+文档：`README.md`/`README.zh.md`/`BOARDS.md` 全部改写为 X4-only——去掉
+多板对比表、`xiao_*`/`c3`/`c5`/`s3` 系列构建示例、PSRAM 档位对比表；
+`README.zh.md` 此前从未同步过 X4 的工作（甚至没有 eink 通道/工具的记
+录），这次一并补上，和英文版对齐。工具数从"20 个，X4 上 +7"改成统一
+"27 个"，通道数从 10 改成 11（因为现在只有一种板子，不再需要区分"基础
+20 个"和"X4 额外 7 个"）。
+
+验证：`rm -rf build sdkconfig.xteink_x4 && ./build.sh build` 全新编译，
+确认简化后的 CMake 逻辑仍然产出 `espclaw.bin`，`idf.py build` 退出码 0。
+
 ---
 
 ## Step 11: 驱动插件系统 (计划中)

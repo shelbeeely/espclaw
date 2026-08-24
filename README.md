@@ -3,14 +3,17 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Language: C](https://img.shields.io/badge/Language-C-blue.svg)](main/)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-5.5-red.svg)](https://docs.espressif.com/projects/esp-idf/en/latest/)
-[![Target](https://img.shields.io/badge/Target-ESP32--C3%20%7C%20C5%20%7C%20S3-green.svg)]()
-[![Tools](https://img.shields.io/badge/Tools-20-orange.svg)]()
-[![Channels](https://img.shields.io/badge/Channels-10-purple.svg)]()
+[![Target](https://img.shields.io/badge/Target-Xteink%20X4%20(ESP32--C3)-green.svg)]()
+[![Tools](https://img.shields.io/badge/Tools-27-orange.svg)]()
+[![Channels](https://img.shields.io/badge/Channels-11-purple.svg)]()
 [![Code](https://img.shields.io/badge/Code-8.5K%20lines-lightgrey.svg)]()
 
 [中文文档](README.zh.md)
 
-Pure C AI assistant firmware for ESP32-C3 / C5 / S3. Runs a ReAct agent with 20 tools and 10 notification channels on a $2 microcontroller with no PSRAM.
+Pure C AI assistant firmware for the [Xteink X4](https://github.com/Free-Ink/freeink-sdk)
+e-ink reader (ESP32-C3, 16MB flash, no PSRAM). Runs a ReAct agent with 27
+tools and 11 notification channels — including an on-device e-ink screen
+channel driven by the FreeInk SDK.
 
 <p align="center">
   <img src="media/wechat_group.JPG" width="180" alt="WeChat Group QR Code">
@@ -32,106 +35,42 @@ ESPClaw remembers user preferences across reboots via NVS storage:
 
 ESPClaw supports bidirectional MQTT communication for IoT integration (Home Assistant, Node-RED, etc.):
 
-<img src="media/espc5_mqtt.png" width="80%" alt="MQTT demo - ESP32-S3 with MQTTX">
+<img src="media/espc5_mqtt.png" width="80%" alt="MQTT demo with MQTTX">
 
-## Supported Targets
+## Target
 
-| Target | Cores | SRAM | PSRAM | Flash | Profile |
+| Target | Cores | SRAM | PSRAM | Flash | Display |
 |--------|-------|------|-------|-------|---------|
-| ESP32-C3 | 1 | 400KB | No | 4MB | MINIMAL |
-| ESP32-C5 | 1 | 400KB | No | 4MB | MINIMAL |
-| ESP32-S3 | 2 | 512KB | Optional | 4MB/16MB | MINIMAL/FULL |
+| Xteink X4 (ESP32-C3) | 1 | 400KB | No | 16MB DIO | SSD1677 800×480 e-paper |
 
-> **Note:** ESP32-S3 without PSRAM runs in MINIMAL mode (same as C3/C5). With 8MB PSRAM, it unlocks FULL features (LittleFS, WebSocket, HTTP proxy).
-
-### Supported Boards
-
-See [BOARDS.md](BOARDS.md) for detailed board configurations and memory optimization settings.
-
-| Board | Chip | Flash | PSRAM | Config |
-|-------|------|-------|-------|--------|
-| XIAO ESP32C3 | C3 | 4MB | - | `xiao_c3` |
-| XIAO ESP32C5 | C5 | 8MB | 8MB Quad | `xiao_c5` |
-| XIAO ESP32C6 | C6 | 4MB | - | `xiao_c6` |
-| XIAO ESP32S3 | S3 | 8MB | 8MB Octal | `xiao_s3` |
-| XIAO ESP32S3 Sense | S3 | 8MB | 8MB Octal | `xiao_s3_sense` |
-| XIAO ESP32S3 Plus | S3 | 16MB | 8MB Octal | `xiao_s3_plus` |
-| [Xteink X4](https://github.com/Free-Ink/freeink-sdk) e-ink reader ⚠️ unverified | C3 | 16MB | - | `xteink_x4` |
+See [BOARDS.md](BOARDS.md) for the full FreeInk SDK integration writeup —
+pin assignments, SD card sharing, screen rendering, BLE keyboard pairing, and
+current verification status (**compiled and build-verified, not yet
+flash-tested on real hardware**).
 
 ## Quick Start
 
 ### Using Build Script (Recommended)
 
 ```bash
-# XIAO ESP32S3 Plus (16MB Flash + 8MB Octal PSRAM) - Recommended
-./build.sh xiao_s3_plus flash
-
-# XIAO ESP32S3 Sense (8MB Flash + 8MB PSRAM + SD Card + Camera)
-./build.sh xiao_s3_sense flash
-
-# XIAO ESP32S3 (8MB Flash + 8MB Octal PSRAM)
-./build.sh xiao_s3 flash
-
-# XIAO ESP32C5 (8MB Flash + 8MB Quad PSRAM, WiFi 6)
-./build.sh xiao_c5 flash
-
-# XIAO ESP32C6 (4MB Flash, WiFi 6)
-./build.sh xiao_c6 flash
-
-# XIAO ESP32C3 (4MB Flash, no PSRAM)
-./build.sh xiao_c3 flash
-
-# Generic ESP32 boards
-./build.sh s3 flash    # ESP32-S3 DevKit
-./build.sh c5 flash    # ESP32-C5 DevKit
-./build.sh c3 flash    # ESP32-C3 DevKit
-
-# Xteink X4 e-ink reader (FreeInk SDK, ⚠️ compiled but not flash-tested — see BOARDS.md)
-git submodule update --init --recursive
-./build.sh xteink_x4 build
+git submodule update --init --recursive   # fetch freeink-sdk + SdFat
+./build.sh build   # compile only, confirm it builds
+./build.sh flash   # flash once you have real hardware
 ```
 
 ### Manual Build
 
 ```bash
-# Erase flash before first flash or after switching boards (clears old NVS config)
-idf.py -D SDKCONFIG=sdkconfig.xiao_c3 erase-flash
-
-# Set target (first time or after switching)
-idf.py set-target esp32s3   # or esp32c3 / esp32c5
+idf.py -D SDKCONFIG=sdkconfig.xteink_x4 -D SDKCONFIG_DEFAULTS=sdkconfig.defaults.xteink_x4 set-target esp32c3
 
 # Configure
-idf.py menuconfig
+idf.py -D SDKCONFIG=sdkconfig.xteink_x4 menuconfig
 # -> ESPClaw Configuration -> LLM Settings (API key, model, etc.)
 # -> ESPClaw Configuration -> Channels -> Enable MQTT (optional)
 # -> ESPClaw Configuration -> Channels -> Telegram (optional)
 
 # Build, flash, and monitor
-idf.py build flash monitor
-```
-
-> **Important:** When switching targets, delete `sdkconfig` first:
-> ```bash
-> rm -rf sdkconfig build && idf.py set-target esp32s3 && idf.py build
-> ```
-
-### ESP32-S3 Configuration
-
-For ESP32-S3 **without PSRAM** (4MB Flash, common dev boards):
-
-```bash
-# The defaults in sdkconfig.defaults.esp32s3 are already configured for 4MB Flash
-idf.py set-target esp32s3
-idf.py menuconfig  # Configure WiFi + LLM API
-idf.py build flash monitor
-```
-
-For ESP32-S3 **with PSRAM** (16MB Flash + 8MB PSRAM):
-
-```bash
-idf.py menuconfig
-# -> Serial Flasher Config -> Flash size -> 16MB
-# -> Component Config -> ESP PSRAM -> Enable PSRAM
+idf.py -D SDKCONFIG=sdkconfig.xteink_x4 build flash monitor
 ```
 
 ## LLM Configuration
@@ -163,7 +102,7 @@ idf.py menuconfig
 
 ## Features
 
-### Built-in Tools (20, +7 on `xteink_x4`)
+### Built-in Tools (27)
 
 | Category | Tools | Count |
 |----------|-------|-------|
@@ -174,10 +113,10 @@ idf.py menuconfig
 | System | `get_diagnostics`, `get_version` | 2 |
 | Persona | `set_persona`, `get_persona` | 2 |
 | Network | `wifi_scan`, `get_network_info` | 2 |
-| SD card (`xteink_x4` only) | `sd_write_file`, `sd_read_file`, `sd_list_files`, `sd_delete_file` | 4 |
-| E-ink screen (`xteink_x4` only) | `display_screen`, `update_screen`, `close_screen` | 3 |
+| SD card | `sd_write_file`, `sd_read_file`, `sd_list_files`, `sd_delete_file` | 4 |
+| E-ink screen | `display_screen`, `update_screen`, `close_screen` | 3 |
 
-On `xteink_x4`, `memory_*` is backed by the SD card instead of NVS (see
+`memory_*` is backed by the SD card instead of NVS (see
 [BOARDS.md](BOARDS.md)) — larger values, real deletion, same tool names and
 schemas everywhere else. `display_screen`/`update_screen`/`close_screen` let
 the agent compose an entire screen — headers, navigable lists, footer
@@ -201,7 +140,7 @@ external BLE keyboard (FreeInk's `BleKeyboardHost`, a NimBLE central — hold
 BACK+CONFIRM together to enter pairing, a device-local flow, not an agent
 tool) for the eink channel's first real free-text chat input path.
 
-### Notification Channels (10)
+### Notification Channels (11)
 
 > **Status:** Serial, Telegram, and MQTT are fully tested. Other channels are compiled and structurally complete but not yet verified on real hardware/services.
 
@@ -217,12 +156,11 @@ tool) for the eink channel's first real free-text chat input path.
 | Lark | Outbound | Feishu bot + signature | WIP |
 | Pushplus | Outbound | Unified push service | WIP |
 | Bark | Outbound | iOS push notification | WIP |
-| E-ink (Xteink X4) | Bidirectional | On-device display + buttons + SD card + paired BLE keyboard via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
+| E-ink | Bidirectional | On-device display + buttons + SD card + paired BLE keyboard via [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) | WIP, unverified on hardware |
 
-All channels are conditionally compiled via `CONFIG_ESPCLAW_CHANNEL_xxx`. The
-e-ink channel is additionally only ever built for the `xteink_x4` board — see
-[BOARDS.md](BOARDS.md#xteink-x4-e-ink-阅读器freeink-sdk-️-未经实机验证) for
-how it's wired up and its current verification status.
+All channels are conditionally compiled via `CONFIG_ESPCLAW_CHANNEL_xxx`. See
+[BOARDS.md](BOARDS.md) for how the e-ink channel is wired up and its current
+verification status.
 
 ## MQTT Configuration
 
@@ -319,7 +257,7 @@ espclaw> remind me in 30 minutes to check the oven
         |                     |                     |
 +-------v-------+    +-------v--------+    +-------v------+
 |    Provider   |    |  Tool Registry |    |   Service    |
-|  Anthropic    |    |  20 tools      |    |  cron        |
+|  Anthropic    |    |  27 tools      |    |  cron        |
 |  OpenAI       |    |  GPIO/Memory/  |    |  ratelimit   |
 |  Ollama       |    |  Cron/Network  |    |  wifi_mgr    |
 +---------------+    +-------+--------+    +--------------+
@@ -332,9 +270,11 @@ espclaw> remind me in 30 minutes to check the oven
 
 ### Code Stats
 
-- **8,478 lines** of pure C (59 source files)
+- **~9,400 lines** of pure C in `main/` (plus the FreeInk/Arduino C++ bridge
+  in `board_components/xteink_x4/`)
 - **0 dependencies** on third-party AI libraries
-- Binary size: ~920KB (78% of 4MB partition free)
+- Binary size: ~1.35MB (32% of the 2MB app partition free — see
+  `partitions_16mb.csv`)
 
 ### File Structure
 
@@ -342,7 +282,7 @@ espclaw> remind me in 30 minutes to check the oven
 main/
 ├── main.c                    # Entry point
 ├── config.h                  # Compile-time constants
-├── platform.h                # C3/C5/S3 conditional compilation
+├── platform.h                # ESP32-C3 platform capabilities
 ├── messages.h                # Message queue types
 ├── agent/
 │   ├── agent_loop.c          # ReAct loop + tool dispatch
@@ -384,20 +324,18 @@ main/
 ├── mem/
 │   ├── nvs_manager.h/.c      # NVS key-value storage
 │   ├── kv_store.h            # memory_* storage seam (NVS vs SD-backed)
-│   ├── kv_store_nvs.c        # default backend (every board except xteink_x4)
-│   └── kv_store_sd.c         # xteink_x4-only: one file per key on SD card
+│   ├── kv_store_nvs.c        # fallback backend (if the e-ink channel is disabled)
+│   └── kv_store_sd.c         # default on X4: one file per key on SD card
 └── hal/
     └── hal_gpio.h/.c         # GPIO HAL + safety guardrails
 ```
 
-`xteink_x4` also adds `tool/tool_sd.c` (generic SD file tools) and
+`main/` also has `tool/tool_sd.c` (generic SD file tools) and
 `agent/session_store_sd.h/.c` (conversation history persisted to
-`/espclaw/session.jsonl`), both compiled only for that board — see
-[BOARDS.md](BOARDS.md).
-
-## WiFi Notes
-
-**ESP32-C5:** Requires WPA2-PSK or WPA2/WPA3 mixed mode on your router. "WPA only" mode will cause authentication failures.
+`/espclaw/session.jsonl`) — see [BOARDS.md](BOARDS.md). The FreeInk/Arduino
+C++ bridge itself (display driver, input, battery, BLE keyboard, screen JSON
+interpreter) lives in `board_components/xteink_x4/`, kept separate from
+`main/`'s pure-C code — see its own `CMakeLists.txt` for why.
 
 ### Troubleshooting
 
@@ -405,7 +343,7 @@ main/
 
 1. **Stale NVS config** - Old WiFi credentials in NVS override new settings
    ```bash
-   idf.py -D SDKCONFIG=sdkconfig.xiao_c3 erase-flash
+   idf.py -D SDKCONFIG=sdkconfig.xteink_x4 erase-flash
    ```
 
 2. **5GHz network** - ESP32 only supports 2.4GHz, ensure your router has 2.4GHz band

@@ -1,8 +1,6 @@
-# ESPClaw <-> FreeInk SDK bridge component (Xteink X4 only).
-#
-# This directory is only added to the build via EXTRA_COMPONENT_DIRS when
-# building with `-D ESPCLAW_BOARD=xteink_x4` (see the top-level
-# CMakeLists.txt), so it never affects any other ESPClaw board/target.
+# ESPClaw <-> FreeInk SDK bridge component. ESPClaw is Xteink X4-only
+# firmware, so this component is always part of the build — see the
+# top-level CMakeLists.txt's EXTRA_COMPONENT_DIRS.
 #
 # It vendors four FreeInk SDK libraries straight from the
 # third_party/freeink-sdk git submodule (no CMakeLists.txt exists upstream —
@@ -60,23 +58,6 @@
 # it shares the same Arduino `SPI` object/bus the display's EpdBus already
 # owns, instead of opening a second, conflicting SPI bus the way ESP-IDF's
 # native esp_vfs_fat_sdspi_mount() would.
-
-# Gated on $ENV{ESPCLAW_BOARD}, not CONFIG_ESPCLAW_CHANNEL_EINK — see the
-# matching comment in ../../main/CMakeLists.txt for why. The same sandboxed
-# early-requirements-expansion `cmake -P` process that never sees
-# CONFIG_ESPCLAW_CHANNEL_EINK also processes THIS file (to harvest its own
-# REQUIRES); an early `return()` here before idf_component_register() runs
-# means this component is never "registered" at all for that pass, so
-# main's REQUIRES on it fails with "component not registered" even though
-# main's own REQUIRES list correctly includes "xteink_x4" — confirmed by
-# hitting exactly that error with this guard still on CONFIG_*. The OS
-# environment variable survives into that sandboxed pass the same way it
-# does for main, so this component now consistently registers (and its
-# CONFIG_ESPCLAW_CHANNEL_EINK-based logic further down still applies to
-# what it actually contains) whenever it's built as the xteink_x4 board.
-if(NOT "$ENV{ESPCLAW_BOARD}" STREQUAL "xteink_x4")
-    return()
-endif()
 
 set(FREEINK_LIBS_DIR "${CMAKE_CURRENT_LIST_DIR}/../../third_party/freeink-sdk/libs")
 set(SDFAT_DIR "${CMAKE_CURRENT_LIST_DIR}/../../third_party/SdFat")
@@ -146,8 +127,8 @@ idf_component_register(
         # main/util/json_util.h's field-extraction helpers to parse nested
         # component objects. A raw include path here, not a `main` entry in
         # REQUIRES: `main` already REQUIRES this component (see
-        # ESPCLAW_EXTRA_REQUIRES in ../../main/CMakeLists.txt), and ESP-IDF
-        # rejects a circular REQUIRES between two components. json_util.c's
+        # ../../main/CMakeLists.txt), and ESP-IDF rejects a circular REQUIRES
+        # between two components. json_util.c's
         # object file still ends up in the same final link (it's part of
         # libmain.a, always linked), so only the header needs reaching for —
         # same pattern this file already uses to reach third_party/ above.

@@ -1,7 +1,6 @@
 #!/bin/bash
-# ESPClaw 构建脚本 - 支持多种开发板
-# 用法: ./build.sh <board> [action]
-# 每个板子使用独立的 sdkconfig 文件，切换时不互相覆盖
+# ESPClaw 构建脚本 - Xteink X4 专用固件
+# 用法: ./build.sh [action]
 
 set -e
 
@@ -15,81 +14,39 @@ log_info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
-# 获取板子配置
-get_board_config() {
-    local board=$1
-    case "$board" in
-        xiao_c3)       echo "esp32c3:sdkconfig.defaults.xiao_esp32c3" ;;
-        xiao_c5)       echo "esp32c5:sdkconfig.defaults.xiao_esp32c5" ;;
-        xiao_c6)       echo "esp32c6:sdkconfig.defaults.xiao_esp32c6" ;;
-        xiao_s3)       echo "esp32s3:sdkconfig.defaults.xiao_esp32s3" ;;
-        xiao_s3_sense) echo "esp32s3:sdkconfig.defaults.xiao_esp32s3_sense" ;;
-        xiao_s3_plus)  echo "esp32s3:sdkconfig.defaults.xiao_esp32s3_plus" ;;
-        c3)            echo "esp32c3:sdkconfig.defaults.esp32c3" ;;
-        c5)            echo "esp32c5:sdkconfig.defaults.esp32c5" ;;
-        s3)            echo "esp32s3:sdkconfig.defaults.esp32s3" ;;
-        xteink_x4)     echo "esp32c3:sdkconfig.defaults.xteink_x4" ;;
-        *)             echo "" ;;
-    esac
-}
-
 # 帮助信息
 show_help() {
-    echo "ESPClaw 构建脚本"
+    echo "ESPClaw 构建脚本 (Xteink X4 专用)"
     echo ""
-    echo "用法: $0 <board> [action]"
-    echo ""
-    echo "支持的板子:"
-    echo "  xiao_c3       - Seeed XIAO ESP32C3 (4MB Flash, 无 PSRAM)"
-    echo "  xiao_c5       - Seeed XIAO ESP32C5 (8MB Flash, 8MB Quad PSRAM)"
-    echo "  xiao_c6       - Seeed XIAO ESP32C6 (4MB Flash, 无 PSRAM)"
-    echo "  xiao_s3       - Seeed XIAO ESP32S3 (8MB Flash, 8MB Octal PSRAM)"
-    echo "  xiao_s3_sense - Seeed XIAO ESP32S3 Sense (8MB Flash, 8MB PSRAM, SD卡)"
-    echo "  xiao_s3_plus  - Seeed XIAO ESP32S3 Plus (16MB Flash, 8MB PSRAM)"
-    echo "  c3            - 通用 ESP32C3 开发板"
-    echo "  c5            - 通用 ESP32C5 开发板"
-    echo "  s3            - 通用 ESP32S3 开发板"
-    echo "  xteink_x4     - Xteink X4 e-ink 阅读器 (ESP32C3 + FreeInk SDK, 未经实机验证)"
+    echo "用法: $0 [action]"
     echo ""
     echo "操作:"
     echo "  build    - 仅编译"
     echo "  flash    - 编译并烧录"
     echo "  monitor  - 打开串口监视器"
-    echo "  menuconfig - 配置（会保存到对应板子的 sdkconfig）"
+    echo "  menuconfig - 配置（会保存到 sdkconfig.xteink_x4）"
     echo "  all      - 编译、烧录、监视 (默认)"
     echo ""
     echo "示例:"
-    echo "  $0 xiao_s3 flash      # 为 XIAO S3 编译并烧录"
-    echo "  $0 xiao_s3 menuconfig # 配置 XIAO S3"
-    echo "  $0 xiao_c5 build      # 仅编译 XIAO C5"
+    echo "  $0 build      # 仅编译"
+    echo "  $0 flash      # 编译并烧录"
+    echo "  $0 menuconfig # 打开配置菜单"
     echo ""
     echo "配置持久化:"
     echo "  编辑 sdkconfig.user 文件保存 WiFi/API 等个人配置"
-    echo "  切换板子时会自动合并，无需重复配置"
     exit 0
 }
 
 # 检查参数
-if [ $# -lt 1 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     show_help
 fi
 
-BOARD=$1
-ACTION=${2:-all}
+ACTION=${1:-all}
+TARGET="esp32c3"
+BOARD_CONFIG="sdkconfig.defaults.xteink_x4"
+SDKCONFIG_FILE="sdkconfig.xteink_x4"
 
-# 获取配置
-CONFIG_STR=$(get_board_config "$BOARD")
-if [ -z "$CONFIG_STR" ]; then
-    log_error "未知板子: $BOARD"
-    echo "支持的板子: xiao_c3 xiao_c5 xiao_c6 xiao_s3 xiao_s3_sense xiao_s3_plus c3 c5 s3 xteink_x4"
-    exit 1
-fi
-
-TARGET=$(echo "$CONFIG_STR" | cut -d: -f1)
-BOARD_CONFIG=$(echo "$CONFIG_STR" | cut -d: -f2)
-SDKCONFIG_FILE="sdkconfig.${BOARD}"
-
-log_info "板子: $BOARD"
 log_info "目标芯片: $TARGET"
 log_info "板级配置: $BOARD_CONFIG"
 log_info "SDK配置: $SDKCONFIG_FILE"
@@ -104,23 +61,12 @@ fi
 # IDF 通用参数（ESP-IDF 5.5 正确语法）
 IDF_ARGS="-D SDKCONFIG=${SDKCONFIG_FILE} -D SDKCONFIG_DEFAULTS=\"${SDKDEFAULTS}\""
 
-# Xteink X4 需要 FreeInk SDK 子模块 + board_components/xteink_x4 桥接组件
-if [ "$BOARD" = "xteink_x4" ]; then
-    IDF_ARGS="${IDF_ARGS} -D ESPCLAW_BOARD=xteink_x4"
-    # Also export as a real OS environment variable, not just a CMake -D cache
-    # variable: ESP-IDF computes each component's REQUIRES/PRIV_REQUIRES in a
-    # separate sandboxed `cmake -P` process (tools/cmake/scripts/
-    # component_get_requirements.cmake) that runs before sdkconfig is loaded
-    # and does not receive the parent build's -D cache variables — only the
-    # OS environment survives into it. main/CMakeLists.txt reads
-    # $ENV{ESPCLAW_BOARD} for exactly this reason; see the comment there.
-    export ESPCLAW_BOARD=xteink_x4
-    if [ ! -f "third_party/freeink-sdk/libs/hardware/BoardConfig/include/BoardConfig.h" ]; then
-        log_error "third_party/freeink-sdk 子模块为空。请先运行: git submodule update --init --recursive"
-    fi
-    if [ ! -f "third_party/SdFat/src/SdFat.h" ]; then
-        log_error "third_party/SdFat 子模块为空。请先运行: git submodule update --init --recursive"
-    fi
+# 需要 FreeInk SDK 子模块
+if [ ! -f "third_party/freeink-sdk/libs/hardware/BoardConfig/include/BoardConfig.h" ]; then
+    log_error "third_party/freeink-sdk 子模块为空。请先运行: git submodule update --init --recursive"
+fi
+if [ ! -f "third_party/SdFat/src/SdFat.h" ]; then
+    log_error "third_party/SdFat 子模块为空。请先运行: git submodule update --init --recursive"
 fi
 
 # 检测串口

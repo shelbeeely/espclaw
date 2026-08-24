@@ -297,11 +297,9 @@ menu "ESPClaw Configuration"
                 the display), via the FreeInk SDK (github.com/Free-Ink/freeink-sdk)
                 vendored as a git submodule under third_party/freeink-sdk.
 
-                Only meaningful when building with `./build.sh xteink_x4` (or
-                `-D ESPCLAW_BOARD=xteink_x4`), which adds components/xteink_x4
-                to the build. Pulls in the Arduino-ESP32 core as an ESP-IDF
-                component. NOT YET VERIFIED on physical hardware — see
-                BOARDS.md.
+                Pulls in the Arduino-ESP32 core as an ESP-IDF component
+                (board_components/xteink_x4). NOT YET VERIFIED on physical
+                hardware — see BOARDS.md.
 
         config ESPCLAW_MQTT_USERNAME
             string "MQTT Username (optional)"

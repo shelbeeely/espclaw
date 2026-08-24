@@ -1,6 +1,6 @@
 /*
  * ESPClaw - config.h
- * All compile-time constants. Platform-conditional sizing for C3 vs S3.
+ * All compile-time constants. ESPClaw is Xteink X4-only (ESP32-C3, no PSRAM).
  */
 #ifndef CONFIG_H
 #define CONFIG_H
@@ -13,74 +13,40 @@
 #define ESPCLAW_VERSION         "1.0.0"
 
 /* -----------------------------------------------------------------------
- * Buffer Sizes (platform-dependent)
+ * Buffer Sizes (tight: all from internal SRAM, no PSRAM on the X4)
  * ----------------------------------------------------------------------- */
-#if ESPCLAW_HAS_PSRAM
-  /* S3: generous buffers allocated from PSRAM */
-  #define LLM_REQUEST_BUF_SIZE     32768   /* 32KB */
-  #define LLM_RESPONSE_BUF_SIZE    32768   /* 32KB */
-  #define CHANNEL_RX_BUF_SIZE      1024
-  #define CHANNEL_TX_BUF_SIZE      2048
-  #define TOOL_RESULT_BUF_SIZE     1024
-  #define MAX_MESSAGE_LEN          2048
-  #define SYSTEM_PROMPT_BUF_SIZE   4096
-  #define JSON_PARSE_BUF_SIZE      32768   /* 32KB for cJSON on PSRAM */
-  #define SESSION_HISTORY_SIZE     32768   /* 32KB session .jsonl */
-#else
-  /* C3: tight buffers, all from internal SRAM */
-  #define LLM_REQUEST_BUF_SIZE     8192    /* 8KB — actual request ~6.5KB */
-  #define LLM_RESPONSE_BUF_SIZE    8192    /* 8KB — embedded responses are concise */
-  #define CHANNEL_RX_BUF_SIZE      512
-  #define CHANNEL_TX_BUF_SIZE      1024
-  #define TOOL_RESULT_BUF_SIZE     512
-  #define MAX_MESSAGE_LEN          1024
-  #define SYSTEM_PROMPT_BUF_SIZE   2048
-  #define JSON_PARSE_BUF_SIZE      0       /* Use streaming parser */
-  #define SESSION_HISTORY_SIZE     0       /* No session persistence */
-#endif
+#define LLM_REQUEST_BUF_SIZE     8192    /* 8KB — actual request ~6.5KB */
+#define LLM_RESPONSE_BUF_SIZE    8192    /* 8KB — embedded responses are concise */
+#define CHANNEL_RX_BUF_SIZE      512
+#define CHANNEL_TX_BUF_SIZE      1024
+#define TOOL_RESULT_BUF_SIZE     512
+#define MAX_MESSAGE_LEN          1024
+#define SYSTEM_PROMPT_BUF_SIZE   2048
+#define JSON_PARSE_BUF_SIZE      0       /* Use streaming parser */
+#define SESSION_HISTORY_SIZE     0       /* No session persistence (NVS boards); the
+                                             X4 persists history to SD instead, see
+                                             agent/session_store_sd.c */
 
 /* -----------------------------------------------------------------------
  * Conversation History
  * ----------------------------------------------------------------------- */
-#if ESPCLAW_HAS_PSRAM
-  #define MAX_HISTORY_TURNS        24
-#else
-  #define MAX_HISTORY_TURNS        8
-#endif
+#define MAX_HISTORY_TURNS        8
 
 /* -----------------------------------------------------------------------
  * Agent Loop
  * ----------------------------------------------------------------------- */
-#if ESPCLAW_HAS_PSRAM
-  #define MAX_TOOL_ROUNDS          10
-#else
-  #define MAX_TOOL_ROUNDS          5
-#endif
+#define MAX_TOOL_ROUNDS          5
 
 /* -----------------------------------------------------------------------
  * FreeRTOS Tasks
  * ----------------------------------------------------------------------- */
-#if ESPCLAW_HAS_PSRAM
-  #define AGENT_TASK_STACK_SIZE    12288
-  #define CHANNEL_TASK_STACK_SIZE  8192
-  #define TG_POLL_TASK_STACK_SIZE  12288
-  #define TG_OUTPUT_TASK_STACK_SIZE 12288
-  #define OUTBOUND_TASK_STACK_SIZE 8192
-  #define CRON_TASK_STACK_SIZE     8192
-  #define BOOT_OK_TASK_STACK_SIZE  4096
-  #define WS_TASK_STACK_SIZE       8192
-  #define HEARTBEAT_TASK_STACK_SIZE 8192
-#else
-  #define AGENT_TASK_STACK_SIZE    8192
-  #define CHANNEL_TASK_STACK_SIZE  4096
-  #define TG_POLL_TASK_STACK_SIZE  8192
-  #define TG_OUTPUT_TASK_STACK_SIZE 8192  /* Needs extra space for 4KB msg buffer */
-  #define OUTBOUND_TASK_STACK_SIZE 4096
-  #define CRON_TASK_STACK_SIZE     4096
-  #define BOOT_OK_TASK_STACK_SIZE  4096
-  #define WS_TASK_STACK_SIZE       0       /* Not used on C3 */
-  #define HEARTBEAT_TASK_STACK_SIZE 0      /* Not used on C3 */
-#endif
+#define AGENT_TASK_STACK_SIZE    8192
+#define CHANNEL_TASK_STACK_SIZE  4096
+#define TG_POLL_TASK_STACK_SIZE  8192
+#define TG_OUTPUT_TASK_STACK_SIZE 8192  /* Needs extra space for 4KB msg buffer */
+#define OUTBOUND_TASK_STACK_SIZE 4096
+#define CRON_TASK_STACK_SIZE     4096
+#define BOOT_OK_TASK_STACK_SIZE  4096
 
 #define AGENT_TASK_PRIORITY        5
 #define CHANNEL_TASK_PRIORITY      5
@@ -170,10 +136,10 @@ typedef enum {
 
 /* -----------------------------------------------------------------------
  * E-ink screen composition (Xteink X4 only — see
- * components/xteink_x4/include/hal_screen.h, tool/tool_eink_draw.c)
+ * board_components/xteink_x4/include/hal_screen.h, tool/tool_eink_draw.c)
  * ----------------------------------------------------------------------- */
 #ifdef CONFIG_ESPCLAW_CHANNEL_EINK
-  /* EINK_IMAGE_MAX_BYTES lives in components/xteink_x4/include/hal_screen.h
+  /* EINK_IMAGE_MAX_BYTES lives in board_components/xteink_x4/include/hal_screen.h
    * instead of here — it's only ever used inside that component
    * (screen_json.cpp), and components can't reach back into main/'s own
    * config.h (main REQUIRES xteink_x4, not the other way — a reverse
@@ -214,14 +180,6 @@ typedef enum {
 #define TELEGRAM_STALE_POLL_RESYNC_COOLDOWN_MS 60000 /* Min gap between auto-resync attempts */
 
 /* -----------------------------------------------------------------------
- * WebSocket (S3 only)
- * ----------------------------------------------------------------------- */
-#if ESPCLAW_HAS_WEBSOCKET
-  #define WS_PORT                18789
-  #define WS_MAX_CLIENTS         4
-#endif
-
-/* -----------------------------------------------------------------------
  * Cron
  * ----------------------------------------------------------------------- */
 #define CRON_CHECK_INTERVAL_MS   10000
@@ -260,13 +218,6 @@ typedef enum {
  * NTP
  * ----------------------------------------------------------------------- */
 #define NTP_SERVER               "pool.ntp.org"
-
-/* -----------------------------------------------------------------------
- * Heartbeat (S3 only)
- * ----------------------------------------------------------------------- */
-#if ESPCLAW_HAS_HEARTBEAT
-  #define HEARTBEAT_INTERVAL_MS  1800000  /* 30 minutes */
-#endif
 
 /* -----------------------------------------------------------------------
  * Dynamic Tools
